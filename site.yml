@@ -11,8 +11,7 @@ content:
 
 ui:
   bundle:
-    url: ./vendor/antora-ui/ui-bundle-v0.53.zip
-    snapshot: true
+    url: ./vendor/antora-ui/ui-bundle-v0.56.0.zip
   supplemental_files: ./docs/course/supplemental-ui
 
 output:

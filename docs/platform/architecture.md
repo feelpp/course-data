@@ -12,7 +12,7 @@ Instructor notebooks ─ generator ─ student notebooks ───────�
 Dataset SOURCE.yml + snapshots ─ checksum and licence validation
 ```
 
-Antora uses the vendored `feelpp/antora-ui` v0.53 bundle. The collector extension injects generated student notebooks as component attachments without writing generated files into the source tree.
+Antora uses the vendored `feelpp/antora-ui` v0.56.0 bundle. The collector extension injects generated student notebooks as component attachments without writing generated files into the source tree.
 
 ## Validation layers
 

@@ -80,6 +80,42 @@ def target_path(page: Path, target: str, site: Path = SITE) -> Path | None:
     return (page.parent / clean).resolve()
 
 
+def validate_search_index(site: Path) -> list[str]:
+    """Check the output-relative links produced by the pinned Lunr extension."""
+    index = site / "search-index.json"
+    if not index.is_file():
+        return ["Search index is missing"]
+    try:
+        data = json.loads(index.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return ["Search index is not valid JSON"]
+    documents = data.get("documents") if isinstance(data, dict) else None
+    if not isinstance(documents, list) or not documents:
+        return ["Search index contains no documents"]
+    errors = []
+    for doc in documents:
+        if not isinstance(doc, dict) or not all(
+            isinstance(doc.get(key), str) and doc[key].strip()
+            for key in ("title", "url", "content")
+        ):
+            errors.append("Search entry requires a title, URL and content")
+            continue
+        url = doc["url"]
+        destination = target_path(index, url, site)
+        if destination is None or not destination.resolve().is_relative_to(
+            (site / "course-data").resolve()
+        ):
+            errors.append(f"Search result outside the course: {url}")
+            continue
+        if destination.is_dir():
+            destination = destination / "index.html"
+        if destination.name.endswith("-solution.html"):
+            errors.append("Search index exposes a solution reference")
+        elif destination.suffix != ".html" or not destination.is_file():
+            errors.append(f"Missing search result page: {url}")
+    return errors
+
+
 def validate_jupyter_target(page: Path, target: str, site: Path = SITE) -> list[str]:
     errors: list[str] = []
     parsed = urlsplit(target)
@@ -311,11 +347,7 @@ def main() -> None:
                 candidates.extend([destination / "index.html", destination.with_suffix(".html")])
             if not any(candidate.exists() for candidate in candidates):
                 errors.append(f"{page.relative_to(SITE)} -> {target}")
-    search_path = SITE / "search-index.json"
-    if search_path.exists():
-        search = json.loads(search_path.read_text(encoding="utf-8"))
-        if any("-solution.html" in doc.get("url", "") for doc in search.get("documents", [])):
-            errors.append("Search index exposes a solution reference")
+    errors.extend(validate_search_index(SITE))
     if sitemap.exists() and "-solution.html" in sitemap.read_text(encoding="utf-8"):
         errors.append("Sitemap exposes a solution reference")
     student_html = SITE / "course-data/foundations/statistical-exploration.html"

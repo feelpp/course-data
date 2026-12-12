@@ -1,12 +1,41 @@
+import json
 from pathlib import Path
 
 import nbformat
 
 from tools.check_site import (
     validate_jupyter_target,
+    validate_search_index,
     validate_worked_example_html,
     validate_worked_example_notebook,
 )
+
+
+def test_search_requires_an_index_and_local_student_pages(tmp_path: Path) -> None:
+    index = tmp_path / "search-index.json"
+    assert validate_search_index(tmp_path)
+    for body in ("<html>Not found</html>", "{}", '{"documents": []}'):
+        index.write_text(body, encoding="utf-8")
+        assert validate_search_index(tmp_path)
+
+    def check(url: str, content: str = "Decision trees") -> list[str]:
+        doc = {"title": "Trees", "url": url, "content": content}
+        index.write_text(json.dumps({"documents": [doc]}), encoding="utf-8")
+        return validate_search_index(tmp_path)
+
+    course = tmp_path / "course-data"
+    course.mkdir()
+    for name in ("index.html", "lesson.html", "lesson-solution.html"):
+        (course / name).write_text("Trees", encoding="utf-8")
+    assert not check("/course-data/")
+    assert not check("/course-data/lesson.html")
+    assert check("/course-data/lesson.html", content="  ")
+    assert check("/course-data/lesson-solution.html")
+    assert check("/course-data/lesson%2Dsolution.html#answer")
+    assert check("/course-data/course-data/lesson.html")
+    assert check("https://example.org/lesson.html")
+    assert check("/index.html")
+    assert check("/404.html")
 
 
 def test_jupyter_link_accepts_an_existing_local_notebook(tmp_path: Path) -> None:

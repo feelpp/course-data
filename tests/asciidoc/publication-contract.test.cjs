@@ -23,7 +23,10 @@ test('solution references stay published but absent from search and sitemap acro
     '<urlset><url><loc>https://example.org/lesson.html</loc><lastmod>2026-10-05</lastmod></url>' +
     '<url><loc>https://example.org/lesson-solution.html</loc><lastmod>2026-10-05</lastmod></url></urlset>')
   fs.writeFileSync(path.join(publicDir, 'search-index.json'), JSON.stringify({
-    documents: [{ id: 1, url: '/lesson.html' }, { id: 2, url: '/lesson-solution.html' }]
+    documents: [
+      { id: 1, url: '/lesson.html' }, { id: 2, url: '/lesson-solution.html' },
+      { id: 3, url: '/404.html' }, { id: 4, url: '/index.html' }
+    ]
   }))
   const run = () => {
     const result = spawnSync(process.execPath, [script], { encoding: 'utf8' })
