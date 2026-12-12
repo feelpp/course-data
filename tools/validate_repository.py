@@ -16,6 +16,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 UI_SHA256 = "d453b23caec62bfb33c05f2a661a2bf7303f996537ac206de95f176d9db9cd15"
+UI_SCRIPT_SHA256 = "3c72e68b3bff216ebdb02812f2c7484884aa486576d3a89b95e84e2aec1ab3e1"
 PAGE_FIELDS = {
     "page-course-language",
     "page-course-concepts",
@@ -1256,6 +1257,9 @@ def main() -> None:
     ui_bundle = ROOT / "vendor/antora-ui/ui-bundle-v0.53.zip"
     if not ui_bundle.exists() or digest(ui_bundle) != UI_SHA256:
         errors.append("Pinned Antora UI bundle is missing or has the wrong checksum")
+    ui_script = ROOT / "docs/course/supplemental-ui/js/site.js"
+    if not ui_script.is_file() or digest(ui_script) != UI_SCRIPT_SHA256:
+        errors.append("Pinned Antora search fix is missing or has the wrong checksum")
     source_validation = json.loads((ROOT / "audit/source-validation.json").read_text())
     if source_validation.get("status") != "pass":
         errors.append("Source-audit validation does not pass")

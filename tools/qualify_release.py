@@ -20,6 +20,7 @@ LOCKED_INPUTS = (
     ROOT / "uv.lock",
     ROOT / "package-lock.json",
     ROOT / "vendor/antora-ui/ui-bundle-v0.53.zip",
+    ROOT / "docs/course/supplemental-ui/js/site.js",
     ROOT / "vendor/npm/feelpp-antora-extensions-1.0.0-rc.7-dev.3.tgz",
     ROOT / "vendor/npm/feelpp-asciidoctor-extensions-1.0.0-rc.18-dev.2.tgz",
 )

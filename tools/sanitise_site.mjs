@@ -91,8 +91,9 @@ await versionCourseStyles(siteDirectory);
 
 const searchIndexPath = path.join(siteDirectory, 'search-index.json');
 const searchIndex = JSON.parse(await readFile(searchIndexPath, 'utf8'));
+// Antora's root index redirects to the component home, which has its own entry.
 searchIndex.documents = searchIndex.documents.filter((document) =>
-  !/-solution\.html(?:$|[?#])/.test(document.url),
+  document.url !== '/index.html' && !/(?:-solution|\/404)\.html(?:$|[?#])/.test(document.url),
 );
 await writeFile(searchIndexPath, JSON.stringify(searchIndex, null, 2), 'utf8');
 

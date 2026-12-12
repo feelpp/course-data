@@ -27,6 +27,11 @@
   color: #fff;
 }
 
+/* Preserve the shared search link contrast while the rest of the UI is on v0.53. */
+.search-result-item h4 a {
+  color: #1565c0;
+}
+
 .skip-link {
   background: #fff;
   border: 3px solid #111;
