@@ -1,7 +1,7 @@
 {
-  "asOf": "23 November 2026",
-  "introduced": "Pandas · audit · descriptions · covariance · Pearson matrix · PCA",
-  "next": "30 November: trees and random forests for regression and classification. Final block: validation across dates, model complexity and Ridge",
+  "asOf": "6 December 2026",
+  "introduced": "Pandas · audit · descriptions · covariance · Pearson matrix · PCA · linear and logistic regression",
+  "next": "Trees and forests · Ridge validation · Neural classifier · Thresholds and reporting",
   "stages": [
     {
       "title": "1. Reliable observations",

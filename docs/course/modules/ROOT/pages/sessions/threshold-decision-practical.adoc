@@ -1,0 +1,349 @@
+= Practical — Choose a threshold and report the Beijing comparison
+:page-course-language: en
+:page-course-concepts: DP-THR-01, DP-MET-02, DP-EVAL-03, DP-REP-01, DP-TST-01, DP-DOC-01
+:page-course-priority: P0
+:page-course-difficulty: D2
+:page-course-duration-minutes: 60
+:page-course-outcomes: LO1, LO5, LO6, LO9, LO10
+:page-course-prerequisites: predicted probabilities, confusion matrix, chronological split
+:page-course-assessed: no
+:page-jupyter: true
+:page-course-execution-profile: fast
+:stem: latexmath
+:dynamic-blocks:
+:dynamic-blocks-strict:
+:dynamic-blocks-timeout-seconds: 120
+:dynamic-blocks-max-output-bytes: 8388608
+:dynamic-python-interpreter: python3
+:dynamic-python-isolate-user-site:
+
+A flag sends a station-hour to a colleague for review. In this exercise
+a missed high reading costs four units and a false alert costs one.
+Would it help to flag some readings below the usual probability of 0.50?
+How much extra work would that create?
+
+The model and its inputs stay fixed. Choose a rule using September,
+then compare that exact rule with 0.50 on December. You can start here
+with a fresh kernel even if you missed the previous practical.
+
+ifndef::backend-jupyter[]
+Download and unzip the xref:downloads.adoc[student bundle]. Open
+`notebooks/sessions/threshold-decision-practical.ipynb` in Jupyter. If you have the
+data already, xref:attachment$sessions/threshold-decision-practical.ipynb[download just the notebook].
+Revisit xref:sessions/threshold-decision.adoc#threshold-board[the six decisions from class] as you work.
+endif::[]
+ifdef::backend-jupyter[]
+Keep the notebook inside the extracted course bundle or checkout.
+Review https://feelpp.github.io/course-data/course-data/sessions/threshold-decision.html#threshold-board[the six decisions from class] if needed.
+endif::[]
+
+*60 minutes.* Run the cells in order with *Shift + Enter*. At *Your turn*,
+replace `None` on the marked lines, then rerun the cell. Keep the `#` signs
+in the *Record* cells and finish each sentence in your own words.
+Save the two tables and a short report another student can reproduce.
+
+[#threshold-check]
+== 1. Which rows trigger a review? (10 min)
+
+*Run.* These six fictional rows are from the lesson. The measured
+class is 1 when PM2.5 reaches 75 µg/m³. The network estimates the
+probability of that class. A probability equal to the threshold triggers
+a review. Circle the rows you would flag at 0.50.
+
+[#threshold-example]
+[%dynamic,python,fail-on-error=]
+----
+import numpy as np
+import pandas as pd
+
+truth = np.array([0, 1, 1, 0, 1, 0])
+p = np.array([0.12, 0.32, 0.80, 0.48, 0.60, 0.50])
+print(pd.DataFrame({"observed": truth, "probability": p}, index=range(1, 7)))
+----
+
+*By hand.* Row 6 is a false positive (FP). Its probability reaches 0.50
+but the measured class is 0. Row 2 is a false negative (FN), a missed
+high reading. Find the two true positives (TP), the high readings we catch.
+
+[%collapsible]
+.Run once — check a number or an array
+====
+Run this cell unchanged. If you leave a marked line as `None`, the check
+prints a hint. You can try again without restarting the notebook.
+
+[source,python]
+----
+def check(answer, expected, hint):
+    if answer is None:
+        print("Try this:", hint)
+        return False
+    try:
+        ok = np.shape(answer) == np.shape(expected) and np.allclose(answer, expected)
+    except (ValueError, TypeError):
+        ok = False
+    print("Check passed." if ok else "Check your calculation. " + hint)
+    return bool(ok)
+----
+====
+
+*Your turn.* Now lower the threshold to 0.30. Compare all six probabilities
+with the new threshold. Which rows change? Use `.astype(int)` to turn True
+and False into 1 and 0.
+
+[source,python]
+----
+from sklearn.metrics import confusion_matrix
+
+tau = 0.30
+flag = None  # your turn
+if check(flag, np.where(p < tau, 0, 1), "Include a row when p equals the threshold too."):
+    print(pd.DataFrame({"observed": truth, "at 0.50": (p >= 0.50).astype(int),
+                        "at 0.30": flag}, index=range(1, 7)))
+----
+
+*Run.* In the confusion matrix, rows give the observed class and columns
+give the decision. Reading across each row gives true negatives, false
+positives, false negatives, then true positives.
+
+[source,python]
+----
+cm = confusion_matrix(truth, p >= tau, labels=[0, 1])
+tn, fp, fn, tp = cm.ravel()
+print(pd.DataFrame(cm, index=["observed 0", "observed 1"], columns=["decide 0", "decide 1"]))
+print("Reviews:", tp + fp, "  Actual high readings:", tp + fn)
+----
+
+*Your turn.* At 0.50, two of three flags are correct and two of three
+high readings are caught. At 0.30 compute *precision* (fraction of
+reviews that find a high reading), *recall* (fraction of high readings
+caught) and the cost. The denominators here are positive.
+
+[source,python]
+----
+miss_cost, false_alert_cost = 4, 1
+precision = None  # your turn
+recall = None  # your turn
+cost = None  # your turn
+check(precision, tp / cm[:, 1].sum(), "Start with the number of reviews.")
+check(recall, tp / cm[1, :].sum(), "Start with the observed high readings.")
+check(cost, np.dot([miss_cost, false_alert_cost], [fn, fp]), "Charge only for errors.")
+----
+
+[source,python]
+----
+# 1. Rows … now trigger a review. One change … and the other … . The new cost is …
+----
+
+[#threshold-select]
+== 2. Which threshold would you choose on September? (18 min)
+
+=== 2a. Recreate the same probabilities (7 min)
+
+*Run.* The file contains days 1–14 of March, June, September and December
+2013 at Aotizhongxin, Changping and Dingling. Each row describes one station
+at one hour. The five inputs available then are PM10 (µg/m³), temperature
+(`TEMP`, °C), pressure (`PRES`, hPa), dew point (`DEWP`, °C) and wind speed
+(`WSPM`, m/s). PM2.5 is hidden when we make a prediction.
+
+[%collapsible]
+.Run once — locate the Beijing file and sort by time
+====
+Run this cell unchanged. Keep one row per station and hour with PM2.5 and
+all five inputs available. No missing value is replaced.
+
+[source,python]
+----
+from pathlib import Path
+from sklearn.neural_network import MLPClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+relative = Path("datasets/teaching/air-quality-seasonal/observations.csv")
+root = next((folder for folder in (Path.cwd(), *Path.cwd().parents)
+             if (folder / relative).is_file()), None)
+if root is None:
+    raise FileNotFoundError("Open this notebook inside the course checkout or student bundle.")
+
+air = pd.read_csv(root / relative)
+air["timestamp"] = pd.to_datetime(air[["year", "month", "day", "hour"]])
+predictors = ["PM10", "TEMP", "PRES", "DEWP", "WSPM"]
+rows = air.dropna(subset=["PM2.5", *predictors]).sort_values(["timestamp", "station"])
+assert not rows.duplicated(["timestamp", "station"]).any()
+train = rows.loc[rows["month"].isin([3, 6])]
+september = rows.loc[rows["month"].eq(9)]
+assert train["timestamp"].max() < september["timestamp"].min()
+print("Train:", len(train), "  September:", len(september))
+----
+====
+
+*Run.* Rebuild the previous network once on March and June. Its scaler
+learns the input means and spreads from those rows. The seed 42, input
+order and eight hidden neurons are unchanged. Score September once.
+Which class does column 1 represent?
+
+[source,python]
+----
+mlp_options = dict(
+    hidden_layer_sizes=(8,), activation="relu", solver="adam", alpha=0.0001,
+    max_iter=650, tol=0.0003, n_iter_no_change=20, random_state=42,
+)
+network = make_pipeline(StandardScaler(), MLPClassifier(**mlp_options))
+c_train = train["PM2.5"].ge(75).astype(int)
+network.fit(train[predictors], c_train)
+assert network.classes_.tolist() == [0, 1]
+observed = september["PM2.5"].ge(75).astype(int)
+probability = network.predict_proba(september[predictors])[:, 1]
+print(network.classes_, "  First three probabilities:", probability[:3].round(3))
+----
+
+[%collapsible]
+.Run once — repeat the six-row calculation for any threshold
+====
+This function returns one row of a table. It reports `NaN` for a
+fraction with a zero denominator. Check the first printout against the
+six-row calculation at 0.30.
+
+[source,python]
+----
+def summarise(actual, proba, cutoff):
+    prediction = (proba >= cutoff).astype(int)
+    matrix = confusion_matrix(actual, prediction, labels=[0, 1])
+    tn, fp, fn, tp = matrix.ravel()
+    assert matrix.sum() == len(actual)
+    return dict(threshold=cutoff, TN=tn, FP=fp, FN=fn, TP=tp, reviews=tp+fp,
+                precision=tp/(tp+fp) if tp+fp else np.nan,
+                recall=tp/(tp+fn) if tp+fn else np.nan,
+                cost=miss_cost*fn + false_alert_cost*fp)
+
+print(pd.DataFrame([summarise(truth, p, 0.30)]))
+----
+====
+
+=== 2b. Make the choice explicit (11 min)
+
+*Run.* Each row uses the same September probabilities. Check that the
+numbers of missed and falsely flagged readings at 0.50 agree with the
+previous notebook if you have it. Follow the number of reviews as you
+move towards lower thresholds.
+
+[source,python]
+----
+import matplotlib.pyplot as plt
+
+thresholds = [0.25, 0.35, 0.45, 0.50, 0.65]
+validation = pd.DataFrame([summarise(observed, probability, t) for t in thresholds])
+print(validation.round(3).to_string(index=False))
+fig, ax = plt.subplots(figsize=(7, 3), layout="constrained")
+ax.bar(validation["threshold"].astype(str), miss_cost * validation["FN"],
+       label="Cost of misses", color="#b04b2b")
+ax.bar(validation["threshold"].astype(str), false_alert_cost * validation["FP"],
+       bottom=miss_cost * validation["FN"], label="Cost of false alerts", color="#155f46")
+ax.set(xlabel="Decision threshold", ylabel="September cost (units)")
+ax.legend()
+plt.show()
+----
+
+*Your turn.* Read the top of each stacked bar as total cost.
+Enter the threshold with the lowest September cost. In a tie, prefer
+fewer misses, then the smaller threshold. Record it before using December.
+
+[source,python]
+----
+chosen = None  # your turn
+order = validation.sort_values(["cost", "FN", "threshold"])
+ready = check(chosen, order.iloc[0]["threshold"],
+              "Enter a threshold, not the cost. Check ties in the table.")
+if ready:
+    print("September choice saved:", chosen)
+----
+
+[source,python]
+----
+# 2. I chose … on September because … . Compared with 0.50, the cost changes from … to …
+# The number of reviews changes from … to …
+----
+
+[#threshold-assess]
+== 3. Does the rule still help in December? (17 min)
+
+*Run.* Keep the model and the threshold. Only the rows change.
+Use `predict_proba` without another `fit`. Read each column as
+one rule. The counts apply to exactly the same observations.
+
+[source,python]
+----
+if ready:
+    december = rows.loc[rows["month"].eq(12)]
+    assert september["timestamp"].max() < december["timestamp"].min()
+    prob_dec = network.predict_proba(december[predictors])[:, 1]
+    obs_dec = december["PM2.5"].ge(75).astype(int)
+    ref = summarise(obs_dec, prob_dec, 0.50)
+    selected = summarise(obs_dec, prob_dec, chosen)
+    print("December rows:", len(december), "  High readings:", obs_dec.sum())
+    print(pd.DataFrame({"Reference": ref, "September choice": selected}).round(3))
+else:
+    print("Complete the September choice in 2b before assessing December.")
+----
+
+*Your turn.* Take the reference number of misses minus the selected
+number. For additional reviews use selected minus reference. Access a
+count by name, for example `ref["FN"]`. Reconcile both differences with
+the change in cost. Which new reviews are useful?
+
+[source,python]
+----
+if ready:
+    avoided = None  # your turn
+    extra = None  # your turn
+    check(avoided, selected["TP"] - ref["TP"], "Each avoided miss adds one true positive.")
+    check(extra, (prob_dec >= chosen).sum() - (prob_dec >= 0.50).sum(),
+          "Compare all reviews, including true positives.")
+----
+
+*Record.* What if your colleague could handle only five extra reviews
+over the fortnight? A new constraint would call for a new selection
+exercise with fresh assessment dates.
+
+[source,python]
+----
+# 3. We avoided … misses at the price of … extra reviews, including … extra false alerts.
+# With a limit of five extra reviews I would …
+----
+
+[#threshold-report]
+== 4. Can a colleague reproduce your recommendation? (15 min)
+
+*Run.* Check the data source and versions. Confirm the dates in the
+extract. Report only the dates used. A fortnight cannot represent a
+whole season.
+
+[source,python]
+----
+import platform
+import sklearn
+
+print("Python", platform.python_version(), "NumPy", np.__version__,
+      "pandas", pd.__version__, "scikit-learn", sklearn.__version__)
+print("Source: UCI 501, Beijing Multi-Site Air Quality, DOI 10.24432/C5RK5G")
+print(relative, sorted(rows["station"].unique()))
+print(rows.groupby("month")["timestamp"].agg(["min", "max", "size"]))
+----
+
+*Record.* Write your recommendation so a reader can check the numbers
+and see when it applies. State the assumed consequences of mistakes.
+After saving, restart the kernel, run all cells and check your report
+against the two tables. Submit the notebook with these outputs.
+
+[source,python]
+----
+# 4. We review … when … . One miss costs … and one false alert costs …
+# I used the extract and versions above. My five inputs were … . The network had … and seed …
+# I trained on …, chose … on … and evaluated on … .
+# Of … December rows, … were high. At 0.50 we had … FN, … FP, … reviews and cost … .
+# At … we had … FN, … FP, … reviews and cost … . I recommend … under these assumptions.
+# This may change if … . I would check … on new data.
+----
+
+*If time remains.* Recalculate the September costs with one unit per
+miss. Which errors matter more now than before? Preserve the original
+December assessment for the original question.

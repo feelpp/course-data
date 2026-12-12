@@ -1,0 +1,361 @@
+= Practical — Compare a small neural network with two Beijing classifiers
+:page-course-language: en
+:page-course-concepts: DP-CLS-01, DP-NN-01, DP-PIPE-01, DP-EVAL-03, DP-MET-02
+:page-course-priority: P2
+:page-course-difficulty: D2
+:page-course-duration-minutes: 60
+:page-course-outcomes: LO5, LO6, LO7, LO11
+:page-course-prerequisites: logistic regression, matrix products, confusion matrix
+:page-course-assessed: no
+:page-jupyter: true
+:page-course-execution-profile: fast
+:stem: latexmath
+:dynamic-blocks:
+:dynamic-blocks-strict:
+:dynamic-blocks-timeout-seconds: 120
+:dynamic-blocks-max-output-bytes: 8388608
+:dynamic-python-interpreter: python3
+:dynamic-python-isolate-user-site:
+
+At midnight on 1 September 2013, Changping reports PM10 of 73 µg/m³.
+Is that enough to decide whether PM2.5 reaches 75 µg/m³? We have four
+weather measurements too. How might their combination change the answer?
+
+You will calculate one probability by hand, then compare logistic regression,
+a forest and a small network on the same station-hours. Keep all three at a
+decision threshold of 0.50. We will change the threshold in the next session.
+
+ifndef::backend-jupyter[]
+Download and unzip the xref:downloads.adoc[student bundle]. Open
+`notebooks/sessions/neural-network-practical.ipynb` in Jupyter. If you have the
+data already, xref:attachment$sessions/neural-network-practical.ipynb[download just the notebook].
+Revisit xref:sessions/neural-network.adoc#mlp-board[the two-neuron example] as you work.
+endif::[]
+ifdef::backend-jupyter[]
+Keep the notebook inside the extracted course bundle or checkout.
+Review https://feelpp.github.io/course-data/course-data/sessions/neural-network.html#mlp-board[the two-neuron example] if needed.
+endif::[]
+
+*60 minutes.* Run the cells in order with *Shift + Enter*. At *Your turn*,
+replace `None` on the marked lines, then rerun the cell. Keep the `#` signs
+in the *Record* cells and finish each sentence in your own words.
+Save the comparison table and four short answers.
+
+[#mlp-forward]
+== 1. What does a hidden layer calculate? (12 min)
+
+*Run.* This tiny network has two inputs and two hidden neurons.
+`W` holds one row of weights per neuron, `b` holds the two offsets.
+Multiplying by the input vector `z` and adding `b` gives the two sums `q`.
+ReLU replaces each negative sum by zero to give the activations `h`.
+
+[#mlp-example]
+[%dynamic,python,fail-on-error=]
+----
+import numpy as np
+import pandas as pd
+
+W = np.array([[1., 1.], [-1., 1.]])
+b = np.array([0., 1.])
+v = np.array([1., -1.])
+a = -0.5
+z = np.array([2., -1.])
+print("Sums:", W @ z + b)
+----
+
+*By hand.* The sums are 1 and −2, so the activations are 1 and 0.
+The output weights `v` and offset `a` give the score
+stem:[-0.5+1-0=0.5]. The sigmoid turns this score into a probability
+of about 0.62 for class 1. The decision at 0.50 is 1.
+
+[%collapsible]
+.Run once — check a number or an array
+====
+Run this cell unchanged. If you leave a marked line as `None`, the check
+prints a hint. You can try again without restarting the notebook.
+
+[source,python]
+----
+def check(answer, expected, hint):
+    if answer is None:
+        print("Try this:", hint)
+        return False
+    try:
+        ok = np.shape(answer) == np.shape(expected) and np.allclose(answer, expected)
+    except (ValueError, TypeError):
+        ok = False
+    print("Check passed." if ok else "Check your calculation. " + hint)
+    return bool(ok)
+----
+====
+
+*Your turn.* Change just the input to (0, 2). Predict which neurons
+will be active before you run the cell. Use `@` for a matrix product
+or dot product and `np.maximum` for an elementwise maximum.
+
+[source,python]
+----
+z = np.array([0., 2.])
+q = None  # your turn
+if check(q, [z.sum(), z[1] - z[0] + 1], "Multiply W by z and add b."):
+    h = None  # your turn
+    if check(h, np.clip(q, 0, None), "Compare each sum with zero."):
+        print("Sums:", q, "  Activations:", h)
+----
+
+*Your turn.* Form the score from `a`, `v` and `h`. The probability
+formula is supplied. Why can a larger activation lower the probability?
+
+[source,python]
+----
+h_new = np.maximum(0, W @ z + b)
+score = None  # your turn
+if check(score, a + h_new[0] - h_new[1], "Add the offset a to the dot product of v and h_new."):
+    p = 1 / (1 + np.exp(-score))
+    print("Score:", score, "  Probability:", round(p, 3), "  Decision:", int(p >= 0.50))
+----
+
+[source,python]
+----
+# 1. With the new input, the active neurons are … . The second contributes … because …
+----
+
+[#mlp-fit]
+== 2. Which numbers does the computer learn? (16 min)
+
+=== 2a. Prepare the inputs and the observed classes (6 min)
+
+*Run.* The file contains days 1–14 of March, June, September and December
+2013 at Aotizhongxin, Changping and Dingling. Each row describes one station
+at one hour. The five inputs available then are PM10 (µg/m³), temperature
+(`TEMP`, °C), pressure (`PRES`, hPa), dew point (`DEWP`, °C) and wind speed
+(`WSPM`, m/s). PM2.5 is hidden when we make a prediction.
+
+[%collapsible]
+.Run once — locate the Beijing file and sort by time
+====
+Run this cell unchanged. Keep one row per station and hour with PM2.5 and
+all five inputs available. No missing value is replaced.
+
+[source,python]
+----
+from pathlib import Path
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.neural_network import MLPClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+relative = Path("datasets/teaching/air-quality-seasonal/observations.csv")
+root = next((folder for folder in (Path.cwd(), *Path.cwd().parents)
+             if (folder / relative).is_file()), None)
+if root is None:
+    raise FileNotFoundError("Open this notebook inside the course checkout or student bundle.")
+
+air = pd.read_csv(root / relative)
+air["timestamp"] = pd.to_datetime(air[["year", "month", "day", "hour"]])
+predictors = ["PM10", "TEMP", "PRES", "DEWP", "WSPM"]
+rows = air.dropna(subset=["PM2.5", *predictors]).sort_values(["timestamp", "station"])
+assert not rows.duplicated(["timestamp", "station"]).any()
+train = rows.loc[rows["month"].isin([3, 6])]
+september = rows.loc[rows["month"].eq(9)]
+assert train["timestamp"].max() < september["timestamp"].min()
+print("Train:", len(train), "  September:", len(september))
+----
+====
+
+*Your turn.* Train on March and June. Make an integer class for each
+training row. A measurement of exactly 75 µg/m³ counts as class 1.
+For example, measurements 74, 75 and 91 give classes 0, 1 and 1.
+This cutoff defines the exercise.
+
+[source,python]
+----
+X_train = train[predictors]
+X_later = september[predictors]
+y_train = train["PM2.5"]
+my_classes = None  # your turn
+if check(my_classes, np.where(y_train < 75, 0, 1),
+         "Compare y_train with 75, then use .astype(int)."):
+    print("High readings in training:", int(np.sum(my_classes)))
+----
+
+=== 2b. Fit three classifiers (10 min)
+
+*Run.* This time we learn the weights from the recorded classes.
+For the network, `(8,)` specifies one layer of eight hidden neurons.
+The seed 42 makes the initial draw repeatable. Keep these options fixed.
+The logistic model and the network learn the input scales inside `fit`.
+The forest learns splits in the original units.
+
+[source,python]
+----
+from sklearn.metrics import confusion_matrix
+
+mlp_options = dict(
+    hidden_layer_sizes=(8,), activation="relu", solver="adam", alpha=0.0001,
+    max_iter=650, tol=0.0003, n_iter_no_change=20, random_state=42,
+)
+network = make_pipeline(StandardScaler(), MLPClassifier(**mlp_options))
+models = {
+    "Logistic": make_pipeline(StandardScaler(), LogisticRegression(max_iter=500)),
+    "Forest": RandomForestClassifier(n_estimators=100, max_depth=5, min_samples_leaf=10,
+                                     max_features="sqrt", random_state=42),
+    "Network": network,
+}
+c_train = y_train.ge(75).astype(int)
+for model in models.values():
+    model.fit(X_train, c_train)
+    assert model.classes_.tolist() == [0, 1]
+
+layer = network[-1]
+print("Weight matrices:", [w.shape for w in layer.coefs_])
+print("Offsets:", [b.shape for b in layer.intercepts_])
+----
+
+The two matrices store weights with one *row per input* and one column
+per output. This is the transpose of the convention at the board.
+There is one offset per output of each layer.
+
+*Your turn.* Count all scalar weights and offsets in the two layers.
+Use the printed shapes. A matrix with two rows and three columns contains
+six numbers. How many coefficients would a five-input logistic model need?
+
+[source,python]
+----
+count = None  # your turn
+if check(count, sum(a.size for a in layer.coefs_ + layer.intercepts_),
+         "Count both matrices and both offset vectors."):
+    print("Network parameters:", count)
+----
+
+[source,python]
+----
+# 2. The network learns … numbers, compared with … in logistic regression.
+# Extra parameters allow … . We still need September because …
+----
+
+[#mlp-compare]
+== 3. Do the methods make the same mistakes? (18 min)
+
+=== 3a. Predict before revealing the reading (8 min)
+
+*Run.* Find Changping at midnight. The two columns of `predict_proba`
+follow the order of `classes_`. Which column corresponds to high PM2.5?
+
+[source,python]
+----
+case = X_later.loc[(september["timestamp"] == "2013-09-01 00:00") &
+                   (september["station"] == "Changping")]
+assert len(case) == 1
+print(case)
+both = network.predict_proba(case)
+print("Class order:", network.classes_, "  Probabilities:", both.round(3))
+----
+
+*Your turn.* Use the class-1 probability for the first row. NumPy
+numbers its rows and columns from zero. Write the three decisions
+down before you look at `PM2.5` in the next part.
+
+[source,python]
+----
+p_high = None  # your turn
+if check(p_high, 1 - both[0, 0], "Read the second entry of the first row."):
+    print("Network decision:", int(p_high >= 0.50))
+probabilities = pd.DataFrame(
+    {name: model.predict_proba(X_later)[:, 1] for name, model in models.items()},
+    index=september.index,
+)
+print(probabilities.loc[case.index].round(3))
+----
+
+=== 3b. Count the two kinds of errors (10 min)
+
+*Run.* Reveal the measured value for the same station and timestamp.
+Then compare the network decisions to all September classes.
+The matrix rows are observed 0 and 1, the columns are predicted 0 and 1.
+
+[source,python]
+----
+print("Changping PM2.5:", september.loc[case.index, "PM2.5"].iloc[0], "µg/m³")
+observed = september["PM2.5"].ge(75).astype(int)
+decisions = probabilities.ge(0.50).astype(int)
+cm = confusion_matrix(observed, decisions["Network"], labels=[0, 1])
+print(pd.DataFrame(cm, index=["observed 0", "observed 1"], columns=["decide 0", "decide 1"]))
+print("Rows:", len(observed), "  Observed high:", observed.sum())
+----
+
+*Your turn.* Read the network's false negatives (FN, missed high
+readings) and false positives (FP, false alerts) from `cm`. Use the
+printed row totals to check the orientation.
+
+[source,python]
+----
+missed = None  # your turn
+false_alerts = None  # your turn
+check(missed, observed.sum() - cm[1, 1], "Which column leaves a high reading unflagged?")
+check(false_alerts, (observed == 0).sum() - cm[0, 0], "Which row contains all observed low readings?")
+----
+
+[source,python]
+----
+# 3. At Changping the three decisions were … . The measured class was … .
+# The wrong decision(s) on that row count as …
+----
+
+[#mlp-disagreement]
+== 4. Which model would you use? (14 min)
+
+*Run.* Repeat the count on identical rows for the three models.
+The diagonal contains correctly ignored rows (TN) and correctly flagged
+rows (TP). Check that FN plus TP has the same value in every row of the table.
+
+[source,python]
+----
+import matplotlib.pyplot as plt
+
+counts = {}
+for name in decisions:
+    matrix = confusion_matrix(observed, decisions[name], labels=[0, 1])
+    assert matrix.sum() == len(september)
+    counts[name] = matrix.ravel()
+results = pd.DataFrame.from_dict(counts, orient="index", columns=["TN", "FP", "FN", "TP"])
+print(results)
+results[["FN", "FP"]].plot.barh(figsize=(7, 3), color=["#b04b2b", "#155f46"])
+plt.xlabel("September station-hours")
+plt.tight_layout()
+plt.show()
+----
+
+*Record.* Compare the network with each reference separately. Does the
+model with fewest misses also have the fewest false alerts? What would
+you need to know about the cost of each mistake to recommend a method?
+
+[source,python]
+----
+# 4. On … September rows, the fewest misses were … for … . The fewest false alerts were …
+# If the priority is … I would … . A limit of this comparison is …
+----
+
+In the next practical, we keep the network fixed to isolate the effect of
+the threshold. September will help choose it. Leave December untouched.
+
+[%collapsible]
+.If time remains — reproduce the fitted network's probability
+====
+*Run.* Reuse the fitted transformation, then follow one row through
+the actual weight matrices. Why is the order of multiplication different
+from our first calculation with a column vector?
+
+[source,python]
+----
+x = network[0].transform(case)
+w1, w2 = layer.coefs_
+b1, b2 = layer.intercepts_
+hidden = np.maximum(0, x @ w1 + b1)
+output = hidden @ w2 + b2
+print("Hidden activations:", hidden.round(3))
+print("Output score:", output.item())
+check(1 / (1 + np.exp(-output.item())), both[0, 1], "Check the order of the input columns.")
+----
+====
