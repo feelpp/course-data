@@ -15,7 +15,7 @@ import nbformat
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-UI_SHA256 = "d453b23caec62bfb33c05f2a661a2bf7303f996537ac206de95f176d9db9cd15"
+UI_SHA256 = "74e2564a13fdfdaec20a634906432cdb8b7932460ed4f22c4effcf38e0a9f83f"
 PAGE_FIELDS = {
     "page-course-language",
     "page-course-concepts",
@@ -1244,7 +1244,7 @@ def validate_priority_language(errors: list[str]) -> None:
 
 def main() -> None:
     errors: list[str] = []
-    _, concepts, outcomes = load_curriculum(errors)
+    curriculum, concepts, outcomes = load_curriculum(errors)
     validate_pages(concepts, outcomes, errors)
     validate_executable_pages(errors)
     validate_notebooks(concepts, outcomes, errors)
@@ -1253,8 +1253,12 @@ def main() -> None:
     validate_priority_language(errors)
     validate_workflow_pins(errors)
     validate_execution_job_permissions(errors)
-    ui_bundle = ROOT / "vendor/antora-ui/ui-bundle-v0.53.zip"
-    if not ui_bundle.exists() or digest(ui_bundle) != UI_SHA256:
+    pins = curriculum["release_qualification"]["upstream_dependencies"]
+    ui_bundle = ROOT / pins["antora_ui_bundle"]
+    playbook = yaml.safe_load((ROOT / "site.yml").read_text(encoding="utf-8"))
+    if ROOT / playbook["ui"]["bundle"]["url"] != ui_bundle:
+        errors.append("The Antora playbook must use the UI bundle recorded in curriculum.yml")
+    if not ui_bundle.is_file() or digest(ui_bundle) != UI_SHA256:
         errors.append("Pinned Antora UI bundle is missing or has the wrong checksum")
     source_validation = json.loads((ROOT / "audit/source-validation.json").read_text())
     if source_validation.get("status") != "pass":
