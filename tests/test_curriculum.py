@@ -12,10 +12,9 @@ def test_multivariate_route_records_dates_and_canonical_notebook_sources() -> No
     curriculum = yaml.safe_load((ROOT / "curriculum.yml").read_text())
     route = curriculum["classroom_routes"]["multivariate"]
     lesson = json.loads((ROOT / "teaching/sessions/multivariate/lesson.json").read_text())
-    assert route["contact_minutes"] == sum(s["minutes"] for s in route["sessions"]) == 720
+    assert route["contact_minutes"] == sum(s["minutes"] for s in route["sessions"]) == 1080
     assert route["dates"] == ["2026-10-20", "2026-11-02", "2026-11-23", "2026-11-30"]
     assert route["sessions"][0]["status"] == "taught_through_pearson_matrix"
-    assert route["sessions"][-1]["id"] == "trees-and-forests"
     assert route["slides_language"] == "fr" and route["notebook_language"] == "en"
     includes = yaml.safe_load((ROOT / "site.yml").read_text())["antora"]["extensions"][1][
         "jupyter"
@@ -24,7 +23,7 @@ def test_multivariate_route_records_dates_and_canonical_notebook_sources() -> No
         path = ROOT / source
         assert path.relative_to(ROOT / "docs/course/modules/ROOT/pages").as_posix() in includes
         assert ":page-jupyter: true" in path.read_text()
-    records = {record["date"]: record for record in route["sessions"]}
+    records = {record["date"]: record for record in route["sessions"] if "date" in record}
     for session in lesson["sessions"]:
         recorded = records[session["date"]]
         assert recorded["minutes"] == session["minutes"]
@@ -38,9 +37,19 @@ def test_multivariate_route_records_dates_and_canonical_notebook_sources() -> No
     regression_practical = records["2026-11-23"]["practical"]
     assert regression_practical in route["notebook_sources"]
     assert ":page-course-duration-minutes: 75" in (ROOT / regression_practical).read_text()
-    trees_practical = records["2026-11-30"]["practical"]
-    assert trees_practical in route["notebook_sources"]
-    assert ":page-course-duration-minutes: 45" in (ROOT / trees_practical).read_text()
+    remaining = route["sessions"][-4:]
+    assert [record["id"] for record in remaining] == [
+        "trees-and-forests",
+        "ridge-validation",
+        "neural-network",
+        "threshold-decision",
+    ]
+    for record in remaining:
+        assert record["lesson_minutes"] == record["practical_minutes"] == 60
+        assert record["minutes"] == record["lesson_minutes"] + record["practical_minutes"]
+        practical = record["practical"]
+        assert practical in route["notebook_sources"]
+        assert ":page-course-duration-minutes: 60" in (ROOT / practical).read_text()
 
 
 def test_public_contact_plan_matches_the_canonical_schedule() -> None:

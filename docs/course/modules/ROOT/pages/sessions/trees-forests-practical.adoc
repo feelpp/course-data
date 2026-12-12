@@ -1,9 +1,9 @@
-= 30 November 2026 practical — Trees and forests on Beijing station-hours
+= Practical — Trees and forests on Beijing station-hours
 :page-course-language: en
 :page-course-concepts: DP-TREE-01, DP-ENS-01, DP-REG-01, DP-GEN-01, DP-CV-01, DP-MET-01, DP-MET-02
 :page-course-priority: P1
 :page-course-difficulty: D2
-:page-course-duration-minutes: 45
+:page-course-duration-minutes: 60
 :page-course-outcomes: LO5, LO6, LO7, LO9
 :page-course-prerequisites: regression, logistic classification, MAE, RMSE, confusion matrices
 :page-course-assessed: no
@@ -17,236 +17,640 @@
 :dynamic-python-interpreter: python3
 :dynamic-python-isolate-user-site:
 
-*Question for the data.* Can a tree or an average of trees improve the estimate
-of same-hour PM2.5? Can either improve the decision that PM2.5 reaches
-75 µg/m³?
+At midnight on 11 March 2013, the Aotizhongxin station in Beijing reports
+PM10 of 147 µg/m³. Imagine that its PM2.5 sensor has stopped transmitting.
+You have the weather readings from the same hour. What would you report?
+
+* *A number.* Estimate PM2.5 in µg/m³ using regression.
+* *A decision.* Use a separate classifier to decide whether PM2.5 reaches
+  75 µg/m³, the cutoff chosen for this exercise.
+
+Record both predictions before you reveal the actual reading in step 3.
+Then check how well the methods work over four days.
 
 ifndef::backend-jupyter[]
-The xref:sessions/trees-and-forests.adoc[30 November lesson] gives the split
-criteria and the four-row example.
+Download and unzip the xref:downloads.adoc[student bundle]. Open
+`notebooks/sessions/trees-forests-practical.ipynb` in Jupyter. If you already
+have the data you can xref:attachment$sessions/trees-forests-practical.ipynb[download just the notebook].
+Keep the notebook inside the extracted folder so it can find the data.
+From the lesson, you can reopen the
+xref:sessions/trees-and-forests.adoc#nov30-regression-tree[regression tree],
+xref:sessions/trees-and-forests.adoc#nov30-classification-tree[classification tree]
+or xref:sessions/trees-and-forests.adoc#nov30-forest[forest example].
 endif::[]
 ifdef::backend-jupyter[]
-The https://feelpp.github.io/course-data/course-data/sessions/trees-and-forests.html[30 November lesson]
-gives the split criteria and the four-row example.
+Keep this notebook inside the extracted student bundle or course checkout.
+The https://feelpp.github.io/course-data/course-data/sessions/trees-and-forests.html[lesson]
+has the diagrams from class.
 endif::[]
 
-Run the setup. Keep one row per station-hour and the five ordered predictor
-columns. Use the same complete rows for all methods and both tasks. For the
-first fits, the boundary is supplied. Rows from 1–10 March train the models.
-Save predictions for 11–14 March and compare them in the final block.
+*60 minutes.* Run the cells in order with *Shift + Enter*. At *Your turn*,
+replace `None` on the marked lines with a calculation. Run that cell
+again to check. You can leave `None` in place and come back later.
+
+At *Record*, complete the sentences in the notebook. Keep the `#` signs
+so Python treats your answers as comments. Save your five answers and the
+comparison tables in the notebook.
+
+[#nov30-tp-regression]
+== 1. How does a tree estimate a concentration? (15 min)
+
+=== 1a. Choose the first question (4 min)
+
+*Run.* Start with the six fictional rows from class. Each row represents
+a station at one hour. The two inputs are PM10 (µg/m³) and wind speed
+(m/s). The target, PM2.5 (µg/m³), is the quantity to estimate.
 
 [#trees-forests-setup]
 [%dynamic,python,fail-on-error=]
 ----
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
-from sklearn.metrics import confusion_matrix, mean_absolute_error, root_mean_squared_error
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor, export_text
+
+small_X = pd.DataFrame({"PM10": [40, 60, 120, 120, 120, 120],
+                        "Wind": [1, 3, 1, 1, 3, 3]}, index=range(1, 7))
+small_y = np.array([20, 40, 80, 110, 40, 70])
+example = small_X.copy()
+example["PM2.5"] = small_y
+print(example)
+----
+
+The *root* is the first question. Each final group, or *leaf*, needs
+at least two rows in this example.
+Testing PM10 ≤ 50 would leave just row 1 on the left. The two remaining
+choices are *PM10 ≤ 90* and *wind ≤ 2*.
+
+*One group by hand.* PM10 ≤ 90 sends rows 1 and 2 to the left.
+Their PM2.5 values are 20 and 40. The best constant prediction is their
+mean, 30. The cost of this group is the sum of squared deviations.
+
+[stem]
+++++
+(20-30)^2+(40-30)^2=100+100=200.
+++++
+
+[%collapsible]
+.Run once — supplied checks and drawing tools
+====
+Run this cell unchanged, then go to *Your turn*.
+
+[source,python]
+----
+import matplotlib.pyplot as plt
+from sklearn.tree import DecisionTreeRegressor, DecisionTreeClassifier, plot_tree
+
+def check(answer, reference, hint):
+    if answer is None:
+        print("Try this:", hint)
+    elif not isinstance(answer, (int, float, np.number)) or not np.isclose(answer, reference):
+        print("Check your calculation.", hint)
+    else:
+        print("Check passed.", round(float(answer), 4))
+        return True
+
+def compare_splits(target, cost):
+    if not np.isclose(cost(target[[0, 0]]), 0):
+        print("Two identical targets should cost zero. Check the formula for any group.")
+        return
+    for name, left in [("PM10 <= 90", small_X["PM10"] <= 90),
+                       ("Wind <= 2", small_X["Wind"] <= 2)]:
+        a, b = target[left], target[~left]
+        print(name, "  left", a, "  right", b, "  total", round(cost(a) + cost(b), 4))
+
+def draw(tree, title):
+    fig, ax = plt.subplots(figsize=(8, 3.2), layout="constrained")
+    plot_tree(tree, feature_names=["PM10 (µg/m³)", "Wind (m/s)"],
+              impurity=False, rounded=True, fontsize=9, ax=ax)
+    ax.set_title(title)
+    plt.show()
+----
+====
+
+*Your turn.* Write a formula for any group `y` in place of `None`.
+Subtract its mean, square each difference with `**2` and use `np.sum`.
+The check tries 20 and 40 first. Then `compare_splits` adds the two group
+costs for each question. Which question has the smaller total?
+
+[source,python]
+----
+def squared_cost(y):
+    mean = y.mean()
+    return None  # your turn
+
+if check(squared_cost(np.array([20, 40])), 200, "Square each difference before adding."):
+    compare_splits(small_y, squared_cost)
+----
+
+=== 1b. Read the fitted tree (2 min)
+
+*Run.* `fit` learns the tests and leaf values from known measurements.
+We allow at most two tests on a path. Check which test appears at the root.
+
+[source,python]
+----
+small_options = dict(max_depth=2, min_samples_leaf=2, random_state=42)
+small_reg = DecisionTreeRegressor(**small_options).fit(small_X, small_y)
+draw(small_reg, "Regression · mean PM2.5 (µg/m³)")
+----
+
+Go left for yes and right for no. Stop at a leaf. Here `samples` counts
+the training rows and `value` gives their mean concentration.
+
+Trace A (PM10 of 110, wind of 1.5) and B (PM10 of 110, wind of 3).
+Which test separates them? Predict both values before running `predict`.
+
+[source,python]
+----
+AB = pd.DataFrame({"PM10": [110, 110], "Wind": [1.5, 3]}, index=["A", "B"])
+print(AB.assign(estimate=small_reg.predict(AB)))
+----
+
+=== 1c. Which Beijing readings determine our estimate? (6 min)
+
+We now move from six examples to actual station-hours. We add temperature
+(`TEMP`), pressure (`PRES`) and dew point (`DEWP`) to PM10 and wind (`WSPM`).
+All models use the same complete rows.
+
+* `X_train` holds the five inputs for 1–10 March. `y_train` holds their PM2.5
+  measurements. We use both to learn.
+* `X_later` holds the inputs for 11–14 March. Its first row, `first`, is
+  our station at midnight. We use only these inputs to predict.
+
+[%collapsible]
+.Run once — load the Beijing data
+====
+[source,python]
+----
+from pathlib import Path
 
 relative = Path("datasets/teaching/air-quality/observations.csv")
-root = next((folder for folder in (Path.cwd(), *Path.cwd().parents)
-             if (folder / relative).is_file()), None)
+root = next((p for p in (Path.cwd(), *Path.cwd().parents) if (p / relative).is_file()), None)
 if root is None:
-    raise FileNotFoundError("Open this notebook inside the course checkout or student bundle.")
+    raise FileNotFoundError("Open the notebook inside the extracted student bundle.")
 
 air = pd.read_csv(root / relative)
 air["timestamp"] = pd.to_datetime(air[["year", "month", "day", "hour"]])
-predictors = ["PM10", "TEMP", "PRES", "DEWP", "WSPM"]
-response = "PM2.5"
-rows = air.dropna(subset=[response, *predictors]).sort_values(["timestamp", "station"])
+inputs = ["PM10", "TEMP", "PRES", "DEWP", "WSPM"]
+rows = air.dropna(subset=["PM2.5", *inputs]).sort_values(["timestamp", "station"])
+train = rows.loc[rows["timestamp"].between("2013-03-01", "2013-03-11", inclusive="left")]
+later = rows.loc[rows["timestamp"].between("2013-03-11", "2013-03-15", inclusive="left")]
+assert not rows.duplicated(["timestamp", "station"]).any()
+assert train["timestamp"].max() < later["timestamp"].min()
 
-cutoff = pd.Timestamp("2013-03-11")
-train = rows.loc[rows["timestamp"] < cutoff]
-later = rows.loc[rows["timestamp"] >= cutoff]
-X_train, X_later = train[predictors], later[predictors]
-y_train, y_later = train[response], later[response]
-
-class_cutoff = 75.0
-probability_cutoff = 0.50
-tree_options = dict(max_depth=5, min_samples_leaf=10, random_state=42)
-forest_options = dict(
-    **tree_options, n_estimators=100, max_features="sqrt", bootstrap=True
-)
+X_train, y_train = train[inputs], train["PM2.5"]
+X_later = later[inputs]
+first = X_later.iloc[[0]]
 ----
+====
 
-[#nov30-tp-regression]
-== 1. Fit and read a regression tree and forest (15 min)
-
-Fit `LinearRegression`, `DecisionTreeRegressor` and `RandomForestRegressor`.
-Give `tree_options` to the tree and `forest_options` to the forest using
-`**`, which passes the dictionary entries as named arguments.
-Fit each model to `X_train` and the measured concentrations `y_train`.
-
-Compare their predictions for the first later station-hour using
-`X_later.iloc[[0]]`. The two brackets give a one-row table. Print the upper
-levels of the fitted tree to find its first question. For one row, verify
-that the forest prediction equals the mean of its trees' predictions.
+*Check the data.* Expect 714 training rows and 288 later rows, with five
+inputs each. If the sizes differ, rerun the loading cell. Can you see
+why PM2.5 must stay out of `inputs`?
 
 [source,python]
 ----
-# Step 1
-# reg_models = {
-#     "Linear": LinearRegression(),
-#     "Tree": ...,
-#     "Forest": ...,
-# }
-# for model in reg_models.values():
-#     model.fit(..., ...)
-# first_later = X_later.iloc[[0]]
-# print(export_text(reg_models["Tree"], max_depth=2))
-# Use predict(first_later) for each model. Which feature is tested first?
-# Convert first_later to an array before calling each individual forest tree.
-# individual = [... for tree in reg_models["Forest"].estimators_]
-# Compare np.mean(individual) with the forest prediction for the same row.
+print("Training:", X_train.shape, "Later:", X_later.shape)
+display(later[["station", "timestamp", *inputs]].iloc[[0]])
+----
+
+*Run.* Use up to five tests per path and at least ten training rows per
+leaf. `**tree_options` passes these settings to the tree. The seed 42
+makes the experiment repeatable.
+
+[source,python]
+----
+tree_options = dict(max_depth=5, min_samples_leaf=10, random_state=42)
+reg_tree = DecisionTreeRegressor(**tree_options).fit(X_train, y_train)
 ----
 
 [%collapsible]
-.Hint — a single tree in a forest
+.Run once — print the path followed by one row
 ====
-The fitted forest's `estimators_` attribute contains its individual trees.
-`tree.predict(first_later.to_numpy())[0]` gives one tree's numerical prediction
-for the chosen station-hour. These trees receive the same predictor order used
-when fitting the forest.
+Run the helper unchanged.
+
+[source,python]
+----
+def show_path(tree, row):
+    nodes = tree.decision_path(row).indices
+    for node in nodes[:-1]:
+        j = tree.tree_.feature[node]
+        value = np.float32(row.iloc[0, j])
+        threshold = tree.tree_.threshold[node]
+        left = tree.tree_.children_left[node] in nodes
+        print(f"{row.columns[j]} = {value:.10g}, threshold {threshold:.10g}",
+              "→ left (<=)" if left else "→ right (>)")
+    print("Leaf", tree.apply(row)[0])
+----
 ====
+
+*Run.* Read the first test printed by `show_path`. The branch shown uses
+the full precision of the comparison, even if the rounded numbers look equal.
+`apply` returns a leaf number. If `first` reaches leaf 7, for example,
+we keep the training readings from leaf 7.
+
+[source,python]
+----
+show_path(reg_tree, first)
+leaf = reg_tree.apply(first)[0]
+same_leaf = reg_tree.apply(X_train) == leaf
+leaf_values = y_train.loc[same_leaf]
+print("PM2.5 in this leaf:", leaf_values.to_list())
+----
+
+*Your turn.* Calculate the concentration from those readings. Compare
+it with `predict(first)[0]`, the first and only prediction for this row.
+
+[source,python]
+----
+my_estimate = None  # your turn
+passed = check(my_estimate, reg_tree.predict(first)[0], "Use the mean of leaf_values.")
+----
+
+=== 1d. What does the forest average? (3 min)
+
+*Run.* Each tree draws training rows with replacement, so a row can appear
+several times. At each split it starts with two randomly chosen inputs.
+`estimators_` lists the 100 trees. Why can they disagree about the same hour?
+
+[source,python]
+----
+from sklearn.ensemble import RandomForestRegressor
+
+forest_options = dict(**tree_options, n_estimators=100, max_features="sqrt", bootstrap=True)
+reg_forest = RandomForestRegressor(**forest_options).fit(X_train, y_train)
+one_row = first.to_numpy()  # individual trees expect the five values in the same order
+estimates = [tree.predict(one_row)[0] for tree in reg_forest.estimators_]
+print("Number of trees:", len(estimates), "First five estimates:", np.round(estimates[:5], 2))
+----
+
+*Your turn.* Recover the forest prediction. The five values displayed
+are a sample of the list. Use all 100 values.
+
+[source,python]
+----
+my_forest_estimate = None  # your turn
+passed = check(my_forest_estimate, reg_forest.predict(first)[0],
+               "Apply np.mean to the entire estimates list.")
+----
+
+*Record.* Keep both concentration estimates before moving on.
+
+[source,python]
+----
+# 1. At midnight the Beijing tree first tested … and estimated … µg/m³.
+# The forest estimated … µg/m³. Its trees can differ because …
+----
 
 [#nov30-tp-classification]
-== 2. Fit and read a classification tree and forest (15 min)
+== 2. Will PM2.5 reach 75 µg/m³? (15 min)
 
-Create class labels from PM2.5. Assign 1 for a concentration at least
-75 µg/m³ and 0 otherwise. Fit a logistic pipeline, a classification tree and
-a classification forest using the same five predictors as in step 1.
-The pipeline fits `StandardScaler` on the training rows before fitting
-`LogisticRegression`. Give `criterion="gini"` to the tree and forest.
+=== 2a. Change the target and choose the first question again (5 min)
 
-For the first later station-hour, predict the probability of class 1 and
-make a class decision with the cutoff of 0.50. Verify that the forest
-probability equals the average of the corresponding tree probabilities.
+*Run.* Keep PM10 and wind. The new target is 1 if PM2.5 reaches 75 µg/m³
+and 0 otherwise. `astype(int)` converts True and False to 1 and 0.
 
 [source,python]
 ----
-# Step 2
-# c_train = ...  # integer labels from y_train
-# c_later = ...  # integer labels from y_later, for the final comparison
-# cls_models = {
-#     "Logistic": make_pipeline(StandardScaler(), LogisticRegression()),
-#     "Tree": ...,
-#     "Forest": ...,
-# }
-# for model in cls_models.values():
-#     model.fit(..., ...)
-# Check each model.classes_ before taking column 1.
-# p_first = {... for name, model in cls_models.items()}
-# Apply probability_cutoff to each class-1 probability.
-# Average the probabilities from cls_models["Forest"].estimators_ on first_later.
+class_cutoff = 75.0  # µg/m³
+small_c = (small_y >= class_cutoff).astype(int)
+print(example.assign(Class=small_c))
 ----
 
-The fitted classifier stores labels in `classes_`. With `[0, 1]`, column
-1 of `predict_proba` is the class-1 probability. In this binary example,
-individual trees from the fitted forest also have columns for both classes.
+A useful split groups similar classes. Let stem:[p] be the fraction
+of ones in a group. Its *Gini impurity* is stem:[2p(1-p)]. It is zero
+when everyone has the same class. A larger group gets more weight.
+
+*One group by hand.* A child with labels `[0, 1, 1]` has two ones in
+three rows. Its contribution to the cost for six rows is
+
+[stem]
+++++
+\frac{3}{6}\times 2\times\frac{2}{3}\times\left(1-\frac{2}{3}\right)
+=\frac{2}{9}.
+++++
+
+*Your turn.* Use the group's weight and `p` to calculate its contribution.
+The same comparison as in step 1 adds the contributions of both children.
+Choose the lower total before looking at the drawing.
+
+[source,python]
+----
+def weighted_gini(labels):
+    p = labels.mean()
+    weight = len(labels) / len(small_c)
+    return None  # your turn
+
+if check(weighted_gini(np.array([0, 1, 1])), 2/9, "Multiply the impurity by weight."):
+    compare_splits(small_c, weighted_gini)
+----
+
+*Run.* How does the first test differ from the regression tree?
+Now `value` gives two counts, in the order class 0, class 1.
+For example, `[3, 1]` would give a probability of 1/4 for class 1.
+Trace A again (PM10 of 110, wind of 1.5) and read its probability.
+
+[source,python]
+----
+small_cls = DecisionTreeClassifier(**small_options).fit(small_X, small_c)
+draw(small_cls, "Classification · counts of class 0 and class 1")
+----
+
+=== 2b. Read a class probability from a Beijing leaf (5 min)
+
+*Run.* Build a new tree on the same training inputs. This time its target
+is the observed class. Use this tree's own leaf numbers.
+
+[source,python]
+----
+c_train = (y_train >= class_cutoff).astype(int)
+cls_tree = DecisionTreeClassifier(**tree_options).fit(X_train, c_train)
+show_path(cls_tree, first)
+leaf = cls_tree.apply(first)[0]
+leaf_classes = c_train.loc[cls_tree.apply(X_train) == leaf]
+print("Rows in this leaf:", len(leaf_classes), "Ones:", leaf_classes.sum())
+----
+
+`predict_proba` returns one column per class. The labels here are 0 and 1,
+in that order. `[0, 1]` selects the first row and the probability of class 1.
+
+*Your turn.* Reconstruct that probability from `leaf_classes`. Its sum
+counts the ones. What is the denominator?
+
+[source,python]
+----
+my_probability = None  # your turn
+passed = check(my_probability, cls_tree.predict_proba(first)[0, 1],
+               "Divide the number of ones by the number of rows in this leaf.")
+----
+
+=== 2c. Turn the forest probability into a decision (5 min)
+
+*Run.* Train a classification forest on the labels. Each tree reports
+a probability of class 1. These numbers have no units.
+
+[source,python]
+----
+from sklearn.ensemble import RandomForestClassifier
+
+cls_forest = RandomForestClassifier(**forest_options).fit(X_train, c_train)
+probabilities = [tree.predict_proba(one_row)[0, 1] for tree in cls_forest.estimators_]
+print("First five probabilities:", np.round(probabilities[:5], 3))
+----
+
+*Your turn.* Average the 100 probabilities before making a decision.
+Check the result against the forest.
+
+[source,python]
+----
+my_forest_probability = None  # your turn
+forest_probability = cls_forest.predict_proba(first)[0, 1]
+passed = check(my_forest_probability, forest_probability, "Use every value in probabilities.")
+----
+
+*Two cutoffs.* A *measurement* of at least 75 µg/m³ defines observed class 1.
+A *probability* of at least 0.50 gives decision 1. For example, 0.30 gives 0.
+
+*Your turn.* Compare `forest_probability` with `decision_cutoff`.
+Convert the result to 0 or 1 with `int`.
+
+[source,python]
+----
+decision_cutoff = 0.50
+my_decision = None  # your turn
+print("Probability:", round(forest_probability, 3))
+passed = check(my_decision, int(forest_probability >= decision_cutoff),
+               "Which side of 0.50 is this probability on?")
+----
+
+*Record.* Write your decision before revealing the reading.
+
+[source,python]
+----
+# 2. The classification leaf contained … ones among … training rows.
+# The forest probability was …, so my decision was … .
+----
 
 [#nov30-tp-validation]
-== Final block — validate the fits, then try Ridge
+== 3. Was the prediction useful? (15 min)
 
-=== 3. Compare on the same later rows (6 min)
+=== 3a. Reveal the measurement (3 min)
 
-For each fitted regressor, call `predict(X_later)` and compare with
-`y_later` using MAE and RMSE. Report both in µg/m³. For each classifier,
-take the class-1 probability, apply the 0.50 cutoff and compute a confusion
-matrix using the observed classes as rows. Report the false-negative and
-false-positive counts. The confusion matrix should sum to the number of later
-rows used.
+*Run.* We can now use `y_later`, the measurements we kept aside.
+Compare the first value with your answers from steps 1 and 2.
 
 [source,python]
 ----
-# Step 3
-# regression_results = []
-# for name, model in reg_models.items():
-#     estimated = ...
-#     regression_results.append({
-#         "Model": name,
-#         "MAE": mean_absolute_error(..., ...),
-#         "RMSE": root_mean_squared_error(..., ...),
-#     })
-# display(pd.DataFrame(regression_results).set_index("Model"))
-#
-# for name, model in cls_models.items():
-#     probabilities = ...
-#     decision = ...
-#     cm = confusion_matrix(..., ..., labels=[0, 1])
-#     print(name, cm, sep="\n")
-#     print("False negatives:", cm[1, 0], "False positives:", cm[0, 1])
+y_later = later["PM2.5"]
+c_later = (y_later >= class_cutoff).astype(int)
+print("Measured PM2.5:", y_later.iloc[0], "µg/m³")
+print("Observed class:", c_later.iloc[0])
 ----
 
-=== 4. Try two chronological windows (4 min)
+Did the forest overestimate or underestimate PM2.5? Did its classifier
+make the correct decision? One correct decision tells us little about
+the next hour. We have 288 station-hours to check.
 
-Compare a regression tree of depth 2, 5 and unrestricted depth in the two
-windows below. Keep the leaf-size rule fixed. Fit a fresh tree for every
-window and depth. Record training and later MAE, then see whether the
-training ranking carries over to later dates.
+=== 3b. Compare concentration errors (5 min)
+
+*Run.* Bring back the linear model from the previous session. All models
+learn from the same five inputs on the same dates. An error is the
+measurement minus the prediction. A positive error means underestimation.
 
 [source,python]
 ----
-# Step 4
-# depth_results = []
-# windows = [("2013-03-08", "2013-03-11"), ("2013-03-11", "2013-03-15")]
-# for start, stop in windows:
-#     past = rows.loc[rows["timestamp"] < pd.Timestamp(start)]
-#     test = rows.loc[rows["timestamp"].between(
-#         pd.Timestamp(start), pd.Timestamp(stop), inclusive="left"
-#     )]
-#     for depth in (2, 5, None):
-#         candidate = DecisionTreeRegressor(
-#             max_depth=depth, min_samples_leaf=10, random_state=42
-#         )
-#         candidate.fit(..., ...)
-#         depth_results.append({
-#             "Window begins": start,
-#             "Depth": str(depth),
-#             "Training MAE": ...,
-#             "Later MAE": ...,
-#         })
-# display(pd.DataFrame(depth_results))
+from sklearn.linear_model import LinearRegression
+
+linear = LinearRegression().fit(X_train, y_train)
+errors = y_later - reg_tree.predict(X_later)
+print("First three errors (µg/m³):", errors.head(3).round(2).to_list())
 ----
 
-For each fit, pass the predictor columns and PM2.5 from `past`.
-For the later MAE, use only `test`. The value `None` lets the tree split
-as far as permitted by its other rules. These March windows have already
-been explored in the course. If you use their scores to choose depth,
-record that decision and name an additional period you would set aside to
-check it.
+*Your turn.* With errors of +5 and −10, the mean absolute error (MAE)
+is (5 + 10)/2 = 7.5 µg/m³. Apply that calculation to `errors`.
+The check uses the library's implementation.
+
+[source,python]
+----
+from sklearn.metrics import mean_absolute_error, root_mean_squared_error
+
+my_mae = None  # your turn
+passed = check(my_mae, mean_absolute_error(y_later, reg_tree.predict(X_later)),
+               "Use np.abs before taking the mean. Keep all 288 errors.")
+----
+
+*Run.* Find your MAE in the tree row. The root mean squared error (RMSE)
+gives larger errors more weight. Both columns use µg/m³. Lower is better.
+
+[source,python]
+----
+regressors = {"Linear": linear, "Tree": reg_tree, "Forest": reg_forest}
+scores = []
+for name, model in regressors.items():
+    prediction = model.predict(X_later)
+    scores.append([name, mean_absolute_error(y_later, prediction),
+                   root_mean_squared_error(y_later, prediction)])
+display(pd.DataFrame(scores, columns=["Model", "MAE (µg/m³)", "RMSE (µg/m³)"]).round(2))
+----
+
+Which model has the smallest MAE? Does RMSE lead to the same choice?
+
+=== 3c. Count missed events and false alarms (7 min)
+
+*Run.* Compare with the previous logistic model. The pipeline scales
+inputs using the training rows, then fits the classifier. Keep the
+probability cutoff at 0.50 for all three models.
+
+[source,python]
+----
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.metrics import confusion_matrix
+
+logistic = make_pipeline(StandardScaler(), LogisticRegression()).fit(X_train, c_train)
+classifiers = {"Logistic": logistic, "Tree": cls_tree, "Forest": cls_forest}
+----
+
+*Read one table first.* An observed 1 with a decision of 0 is a *missed
+event* (false negative). An observed 0 with a decision of 1 is a *false
+alarm* (false positive). Read the row first, then the column.
+
+[source,python]
+----
+def confusion(model):
+    p = model.predict_proba(X_later)[:, 1]
+    decisions = (p >= decision_cutoff).astype(int)
+    return confusion_matrix(c_later, decisions, labels=[0, 1])
+
+cm = confusion(cls_forest)
+display(pd.DataFrame(cm, index=["Observed 0", "Observed 1"],
+                     columns=["Predicted 0", "Predicted 1"]))
+print("Rows counted:", cm.sum())
+----
+
+*Your turn.* Pick the two error counts from the forest matrix using
+`cm[row, column]`. For example, `cm[0, 0]` counts correct decisions on
+observed zeroes. The four cells must add up to 288.
+
+[source,python]
+----
+missed = None  # your turn
+false_alarms = None  # your turn
+if missed is None or false_alarms is None:
+    print("Read the two cells off the diagonal. Start with the observed class.")
+else:
+    print("Missed events:", missed, "False alarms:", false_alarms)
+----
+
+*Check.* Find your two counts in the forest row. If they are reversed,
+check which labels are on the rows. Compare the three methods.
+
+[source,python]
+----
+counts = []
+for name, model in classifiers.items():
+    matrix = confusion(model)
+    assert matrix.sum() == len(y_later)
+    counts.append([name, matrix[1, 0], matrix[0, 1]])
+display(pd.DataFrame(counts, columns=["Model", "Missed events", "False alarms"]))
+----
+
+*Record.* Which model would you use for each task? Would your choice
+change if investigating false alarms were expensive?
+
+[source,python]
+----
+# 3. I would estimate PM2.5 with … because its MAE was … µg/m³.
+# To miss as few events as possible I would use … . It missed … and raised … false alarms.
+----
+
+[#trees-tp-depth]
+== 4. Do more tests per path help? (8 min)
+
+Depth is the maximum number of tests on a path. A deeper tree can
+create smaller groups. It can also adapt to details that disappear on
+later dates. This is a risk of *overfitting*.
+
+*Predict first.* From depth 2 to 5, do you expect the training MAE
+to fall? What about the later MAE?
+
+*Run.* We change only the depth limit. Both trees still need ten training
+rows per leaf. Read down each column to compare the two depths.
+
+[source,python]
+----
+shallow = DecisionTreeRegressor(max_depth=2, min_samples_leaf=10, random_state=42)
+shallow.fit(X_train, y_train)
+depth_scores = []
+for depth, model in [(2, shallow), (5, reg_tree)]:
+    train_mae = mean_absolute_error(y_train, model.predict(X_train))
+    later_mae = mean_absolute_error(y_later, model.predict(X_later))
+    depth_scores.append([depth, train_mae, later_mae])
+display(pd.DataFrame(depth_scores, columns=["Depth", "Training MAE", "Later MAE"]).round(2))
+----
+
+*Check.* The depth-5 later MAE must match the tree MAE in step 3b.
+If training MAE falls while later MAE rises, the extra tests may be
+fitting details specific to the training period.
+
+*Record.* State what actually happened on these dates.
+
+[source,python]
+----
+# 4. At depths 2 and 5 the training MAEs were … and … µg/m³.
+# The later MAEs were … and … µg/m³. The extra splits … .
+----
 
 [#nov30-tp-ridge]
-=== 5. Compare ordinary least squares with Ridge (5 min)
+== 5. Does Ridge improve the linear model? (7 min)
 
-Run both linear approaches with a scaler in front. Use the original split
-and keep Ridge's `alpha=100` fixed. Compare the Euclidean norm of the slope
-vector on the standardized predictors and the later MAE. The intercept is
-separate from `coef_`.
+*Run.* A depth limit restricts a tree. Ridge controls a linear model by
+penalising large slopes. Both pipelines below first put the five inputs
+on comparable scales using only the training rows. We fix the penalty
+at 100 before comparing the two models.
 
 [source,python]
 ----
-# Step 5
-# linear_comparison = {
-#     "Scaled least squares": make_pipeline(StandardScaler(), LinearRegression()),
-#     "Ridge": make_pipeline(StandardScaler(), Ridge(alpha=100)),
-# }
-# ridge_results = []
-# for name, model in linear_comparison.items():
-#     model.fit(..., ...)
-#     ridge_results.append({
-#         "Model": name,
-#         "Slope norm": np.linalg.norm(model[-1].coef_),
-#         "Later MAE": ...,
-#     })
-# display(pd.DataFrame(ridge_results).set_index("Model"))
+from sklearn.linear_model import Ridge
+
+linear_models = {"Least squares": LinearRegression(), "Ridge": Ridge(alpha=100)}
+results = []
+for name, estimator in linear_models.items():
+    model = make_pipeline(StandardScaler(), estimator).fit(X_train, y_train)
+    size = np.linalg.norm(model[-1].coef_)
+    mae = mean_absolute_error(y_later, model.predict(X_later))
+    results.append([name, size, mae])
+display(pd.DataFrame(results, columns=["Model", "Slope norm", "Later MAE"]).round(2))
 ----
 
-*Before leaving.* Write one sentence about a regression error, one about a
-classification error and one about the effect of depth or Ridge. Include the
-dates evaluated and one limit of what your comparison supports.
+`model[-1].coef_` contains the five fitted slopes. Their *norm* is the
+square root of the sum of their squares. Does a smaller norm come with
+a smaller MAE on these dates?
+
+*Record.* We will compare several time periods next time.
+
+[source,python]
+----
+# 5. At penalty 100 the slope norm … and the later MAE … .
+# Before recommending this setting for another month, I would … .
+----
+
+[%collapsible]
+.Optional after the hour — can the two trees disagree?
+====
+One way to decide is to compare the regression estimate with 75 µg/m³.
+Another is to compare the classifier's probability with 0.50. Count the
+disagreements. The operator `!=` compares the two decisions row by row.
+
+[source,python]
+----
+concentration = reg_tree.predict(X_later)
+probability = cls_tree.predict_proba(X_later)[:, 1]
+disagree = None  # your turn
+if disagree is not None:
+    print("Different decisions:", np.count_nonzero(disagree))
+    print("First disagreement:", concentration[disagree][:1], probability[disagree][:1])
+----
+
+Explain the first disagreement using a leaf mean and a class proportion.
+====

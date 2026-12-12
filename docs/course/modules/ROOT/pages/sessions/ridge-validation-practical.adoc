@@ -1,0 +1,372 @@
+= Practical — Select and assess a Ridge regressor on Beijing
+:page-course-language: en
+:page-course-concepts: DP-LIN-01, DP-REG-01, DP-GEN-01, DP-CV-01, DP-EVAL-03, DP-PIPE-01, DP-MET-01
+:page-course-priority: P1
+:page-course-difficulty: D2
+:page-course-duration-minutes: 60
+:page-course-outcomes: LO5, LO6, LO7, LO9
+:page-course-prerequisites: least squares, MAE, chronological split
+:page-course-assessed: no
+:page-jupyter: true
+:page-course-execution-profile: fast
+:stem: latexmath
+:dynamic-blocks:
+:dynamic-blocks-strict:
+:dynamic-blocks-timeout-seconds: 120
+:dynamic-blocks-max-output-bytes: 8388608
+:dynamic-python-interpreter: python3
+:dynamic-python-isolate-user-site:
+
+At midnight on 1 June 2013, Aotizhongxin reports PM10 of 152 µg/m³.
+How well could a model fitted in March estimate the missing PM2.5 at
+that hour? Would you trust it for the next two weeks?
+
+Last time we tried a fixed Ridge penalty of 100. Today you will choose
+the penalty on March dates, then compare three rules in June. A rule
+that always returns the March mean is your simplest reference.
+
+ifndef::backend-jupyter[]
+Download and unzip the xref:downloads.adoc[student bundle]. Open
+`notebooks/sessions/ridge-validation-practical.ipynb` in Jupyter. If you have the
+data already, xref:attachment$sessions/ridge-validation-practical.ipynb[download just the notebook].
+Revisit xref:sessions/ridge-validation.adoc#ridge-board[the three-row calculation] as you work.
+endif::[]
+ifdef::backend-jupyter[]
+Keep the notebook inside the extracted course bundle or checkout.
+Review https://feelpp.github.io/course-data/course-data/sessions/ridge-validation.html#ridge-board[the three-row calculation] if needed.
+endif::[]
+
+*60 minutes.* Run the cells in order with *Shift + Enter*. At *Your turn*,
+replace `None` on the marked lines, then rerun the cell. Keep the `#` signs
+in the *Record* cells and finish each sentence in your own words.
+Save the March comparison, the June errors and your four observations.
+
+[#ridge-board-practice]
+== 1. What does a smaller slope cost us? (10 min)
+
+*Run.* These three fictional observations use one centred input `z`.
+The intercept is the mean of the three targets, 10. The ordinary least
+squares line (OLS) has slope 3. Check how it fits each point.
+
+[#ridge-example]
+[%dynamic,python,fail-on-error=]
+----
+import numpy as np
+import pandas as pd
+
+z = np.array([-1., 0., 1.])
+y = np.array([7., 10., 13.])
+print(pd.DataFrame({"input": z, "measured": y, "OLS": 10 + 3*z}))
+----
+
+*By hand.* In this example the Ridge slope for penalty stem:[\alpha]
+is stem:[b=6/(2+\alpha)]. For instance, setting the penalty to 4 gives
+slope 1. The prediction at stem:[z=1] is then 11 and the signed error
+(measured minus estimated) is 2.
+
+[%collapsible]
+.Run once — check a number or an array
+====
+Run this cell unchanged. If you leave a marked line as `None`, the check
+prints a hint. You can try again without restarting the notebook.
+
+[source,python]
+----
+def check(answer, expected, hint):
+    if answer is None:
+        print("Try this:", hint)
+        return False
+    try:
+        ok = np.shape(answer) == np.shape(expected) and np.allclose(answer, expected)
+    except (ValueError, TypeError):
+        ok = False
+    print("Check passed." if ok else "Check your calculation. " + hint)
+    return bool(ok)
+----
+====
+
+*Your turn.* Change the penalty to 2. Compute the slope and the signed
+error at the last point. Python uses index `-1` for the last entry.
+
+[source,python]
+----
+alpha = 2
+slope = None  # your turn
+if check(slope, (z @ (y - y.mean())) / (z @ z + alpha),
+         "Divide 6 by the whole denominator."):
+    fitted = y.mean() + slope*z
+    error = None  # your turn
+    if check(error, np.subtract(y, fitted)[-1], "Subtract the last prediction from the last measurement."):
+        print("Predictions:", fitted, "  Last error:", error)
+----
+
+*Record.* What can these three points tell you about performance on other dates?
+
+[source,python]
+----
+# 1. The fitted slope changes from … to … . To check whether this helps, I need …
+----
+
+[#ridge-check-windows]
+== 2. Which setting works on later March dates? (20 min)
+
+=== 2a. Which rows may the model use? (7 min)
+
+*Run.* The file contains days 1–14 of March, June, September and December
+2013 at Aotizhongxin, Changping and Dingling. Each row describes one station
+at one hour. The five inputs available then are PM10 (µg/m³), temperature
+(`TEMP`, °C), pressure (`PRES`, hPa), dew point (`DEWP`, °C) and wind speed
+(`WSPM`, m/s). PM2.5 is hidden when we make a prediction.
+
+[%collapsible]
+.Run once — locate the Beijing file and sort by time
+====
+Run this cell unchanged. Keep one row per station and hour with PM2.5 and
+all five inputs available. No missing value is replaced.
+
+[source,python]
+----
+from pathlib import Path
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.metrics import mean_absolute_error
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+relative = Path("datasets/teaching/air-quality-seasonal/observations.csv")
+root = next((folder for folder in (Path.cwd(), *Path.cwd().parents)
+             if (folder / relative).is_file()), None)
+if root is None:
+    raise FileNotFoundError("Open this notebook inside the course checkout or student bundle.")
+
+air = pd.read_csv(root / relative)
+air["timestamp"] = pd.to_datetime(air[["year", "month", "day", "hour"]])
+predictors = ["PM10", "TEMP", "PRES", "DEWP", "WSPM"]
+rows = air.dropna(subset=["PM2.5", *predictors]).sort_values(["timestamp", "station"])
+assert not rows.duplicated(["timestamp", "station"]).any()
+march = rows.loc[rows["month"].eq(3)]
+print("March complete rows:", len(march))
+----
+====
+
+In each comparison learn the transformation and slopes on the *past*.
+Measure the error on a *validation window*, a later block used to
+compare settings. Stop just before midnight at the beginning of the
+listed stop date. The three stations share each time boundary.
+
+*Your turn.* For A, train on 1–7 March and check 8–10 March inclusive.
+Write a Boolean comparison of `march["timestamp"]` with `start`.
+One True or False per row decides which rows to keep.
+
+[source,python]
+----
+start = pd.Timestamp("2013-03-08")
+in_past = None  # your turn
+if check(in_past, march["day"].between(1, 7), "Keep times strictly before start."):
+    print("Training rows in A:", in_past.sum())
+----
+
+*Run.* Trace the same operation for B. Why can rows from A's validation
+block now enter the training set? Read the last training time and first
+validation time before fitting anything.
+
+[source,python]
+----
+splits = {}
+for name, first, stop in [("A", "2013-03-08", "2013-03-11"),
+                          ("B", "2013-03-11", "2013-03-15")]:
+    time = march["timestamp"]
+    past = march.loc[time < first]
+    later = march.loc[(time >= first) & (time < stop)]
+    assert past["timestamp"].max() < later["timestamp"].min()
+    splits[name] = past, later
+    print(name, len(past), "train to", past["timestamp"].max(),
+          "|", len(later), "validate from", later["timestamp"].min())
+----
+
+[#ridge-compare]
+=== 2b. How do we score one fit? (6 min)
+
+*Run.* Start with just one model on A. The pipeline first standardises
+each predictor, then fits the regression. `predict` reuses the means,
+scales and slopes it learned from `past`. Compare its first three
+estimates to the measurements in µg/m³.
+
+[source,python]
+----
+past, later = splits["A"]
+one = make_pipeline(StandardScaler(), Ridge(alpha=100))
+one.fit(past[predictors], past["PM2.5"])
+estimate = one.predict(later[predictors])
+observed = later["PM2.5"].to_numpy()
+errors = observed - estimate
+print(pd.DataFrame({"measured": observed, "estimate": estimate, "error": errors}).head(3))
+----
+
+*Your turn.* Two errors of +5 and −10 give a mean absolute error (MAE)
+of 7.5 µg/m³. Apply that operation to the entire `errors` vector.
+
+[source,python]
+----
+mae_A = None  # your turn
+if check(mae_A, mean_absolute_error(observed, estimate),
+         "Take np.abs of every error before np.mean."):
+    print("Find this value in column A below:", round(mae_A, 2))
+----
+
+=== 2c. Which comparison should we keep? (7 min)
+
+*Run.* Here is the loop for all settings. Each call to `fit_rule` makes
+a fresh pipeline. The row labelled OLS is the unpenalised reference.
+Find your MAE for 100 and check there are two numbers per row.
+
+[source,python]
+----
+def fit_rule(data, setting):
+    reg = LinearRegression() if setting == "OLS" else Ridge(alpha=setting)
+    return make_pipeline(StandardScaler(), reg).fit(data[predictors], data["PM2.5"])
+
+penalties = [0.1, 1, 10, 100, 1000, 10000]
+scores = pd.DataFrame(index=["OLS", *penalties], columns=["A", "B"], dtype=float)
+for name, (past, later) in splits.items():
+    for setting in scores.index:
+        model = fit_rule(past, setting)
+        predicted = model.predict(later[predictors])
+        scores.loc[setting, name] = mean_absolute_error(later["PM2.5"], predicted)
+assert scores.notna().all().all()
+print(scores.round(2))
+----
+
+*Your turn.* Select from the six Ridge rows only. Give A and B equal
+weight even though the windows have different lengths. For means of 20
+and 28 the combined score would be 24. Use unrounded values.
+
+[source,python]
+----
+ridge_scores = scores.loc[penalties]
+average = None  # your turn
+if check(average, ridge_scores.to_numpy() @ np.array([0.5, 0.5]),
+         "Average columns A and B for each penalty. In pandas, axis=1 works across a row."):
+    print(ridge_scores.assign(mean=average).round(3))
+----
+
+*Record.* Compare 100 and 1000 in each column. Is the difference equally
+large on both validation windows?
+
+[source,python]
+----
+# 2. For 100 and 1000, the MAEs differ by … in A and … in B. I would keep both columns because …
+----
+
+[#ridge-assess]
+== 3. Will the March choice help in June? (18 min)
+
+=== 3a. Save the choice before examining June (5 min)
+
+*Your turn.* Enter the penalty with the smallest mean, breaking a tie
+with the smaller penalty. You can read it from your table or use
+`idxmin()` on a Series indexed by penalty. Run the next cell only
+after the choice has been confirmed.
+
+[source,python]
+----
+chosen_alpha = None  # your turn
+ready = check(chosen_alpha, ridge_scores.mean(axis=1).idxmin(),
+              "Use the penalty labelling the smallest mean, not the MAE itself.")
+if ready:
+    print("March choice saved:", chosen_alpha)
+----
+
+=== 3b. What would you predict at midnight? (5 min)
+
+*Run.* Learn two fresh pipelines from all available March rows. The third
+rule always reports the March mean. Read the June predictions before
+looking at PM2.5. If you see a reminder, return to 3a first.
+
+[source,python]
+----
+if ready:
+    june = rows.loc[rows["month"].eq(6)]
+    assert march["timestamp"].max() < june["timestamp"].min()
+    predictions = pd.DataFrame(index=june.index)
+    predictions["March mean"] = march["PM2.5"].mean()
+    for label, setting in [("OLS", "OLS"), ("Ridge", chosen_alpha)]:
+        model = fit_rule(march, setting)
+        predictions[label] = model.predict(june[predictors])
+        print(label, "slope norm:", round(np.linalg.norm(model[-1].coef_), 2))
+    print(june[["station", "timestamp", *predictors]].head(1).to_string(index=False))
+    print(predictions.head(1).round(2))
+else:
+    print("Return to 3a and confirm the March choice.")
+----
+
+The *slope norm* is the square root of the sum of the five squared
+slopes. Both models use the same March scales. Which has the smaller norm?
+
+=== 3c. Reveal the measurements (8 min)
+
+*Run.* Read the actual first value, then calculate each rule's MAE over
+the same two weeks. Each column is one rule. Each row is one station-hour.
+
+[source,python]
+----
+if ready:
+    measured = june["PM2.5"]
+    print("First measurement:", measured.iloc[0], "µg/m³")
+    absolute = predictions.sub(measured, axis="index").abs()
+    print(absolute.head(3).round(2))
+    june_mae = absolute.mean(axis=0)
+    print("MAE (µg/m³) over", len(june), "rows:\n", june_mae.round(2))
+----
+
+*Your turn.* How much MAE does Ridge save relative to OLS? Report a
+positive number if Ridge reduces the error. Then compare with the March mean.
+
+[source,python]
+----
+if ready:
+    saving = None  # your turn
+    if check(saving, -june_mae.loc[["OLS", "Ridge"]].diff().iloc[-1],
+             "Start from the OLS error and subtract the Ridge error."):
+        print("Change in favour of Ridge:", round(saving, 2), "µg/m³")
+----
+
+[source,python]
+----
+# 3. The first reading was … . Across … rows, OLS, Ridge and the mean gave MAEs of … µg/m³.
+# Comparing Ridge with OLS alone would have hidden …
+----
+
+[#ridge-conclude]
+== 4. What changed between the two periods? (12 min)
+
+*Run.* Read one panel at a time. The box spans the middle half of the
+measurements and the line inside marks the median. Compare the centres
+and the overlap. Pick one input and use the printed means to quantify
+the shift. What happens when we apply a March slope to values far from
+the March centre?
+
+[source,python]
+----
+if ready:
+    import matplotlib.pyplot as plt
+    fig, axes = plt.subplots(1, 3, figsize=(9, 3), layout="constrained")
+    for ax, col, unit in zip(axes, ["TEMP", "DEWP", "PM2.5"], ["°C", "°C", "µg/m³"]):
+        ax.boxplot([march[col], june[col]], showfliers=False)
+        ax.set_xticks([1, 2], ["March", "June"])
+        ax.set_title(f"{col} ({unit})")
+        print(col, "means:", round(march[col].mean(), 1), "and", round(june[col].mean(), 1))
+    plt.show()
+----
+
+*Record.* Separate what you measured from a possible explanation. Which
+additional period would you reserve before recommending a model?
+
+[source,python]
+----
+# 4. The mean of … moved from … to … . This might matter because …
+# These two weeks cannot tell me … . I would check …
+----
+
+*If time remains.* Use the March scaler to express the mean June dew point
+in March standard deviations. Identify which part of the linear prediction
+this changes. Leave the June comparison as recorded.

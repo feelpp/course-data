@@ -1,4 +1,4 @@
-= 30 November 2026 — Decision trees and random forests
+= Decision trees and random forests — Upcoming session
 :page-course-language: en
 :page-course-concepts: DP-TREE-01, DP-ENS-01, DP-LIN-01, DP-CLS-01, DP-REG-01, DP-GEN-01, DP-CV-01, DP-EVAL-03, DP-MET-01, DP-MET-02
 :page-course-priority: P1
@@ -9,200 +9,460 @@
 :page-course-assessed: no
 :stem: latexmath
 
-Return to the two Beijing questions from xref:sessions/linear-regression.adoc[23 November].
-Given measurements at one station-hour, estimate the PM2.5 concentration or
-estimate whether it reaches 75 µg/m³. An *observation* is one station-hour.
-A *predictor* is a measurement available at that hour. The *response* is the
-measured concentration for regression or a class derived from it for classification.
+The session originally planned for 30 November is still to be taught.
+Its date is to be confirmed.
 
+Suppose a Beijing station reports PM10 and weather this hour, but its PM2.5
+reading is unavailable. Can we estimate the missing concentration? Can we
+tell whether it reaches the exercise cutoff of 75 µg/m³? In the practical
+we hide known PM2.5 readings while predicting, then use them to check the
+answers. This is a same-hour estimate.
+
+On xref:sessions/linear-regression.adoc[23 November] we used least squares
+for the concentration and logistic regression for the probability of reaching
+the cutoff. With separate additive terms for PM10 and wind, the slope for PM10
+in the linear model stays the same at every wind speed.
+*What if wind matters mainly when PM10 is high?* A decision tree can ask
+about wind only in that part of the data. This is one way to model an
+*interaction*, where the effect of one input depends on another.
+
+.First hour · lesson
 [cols="1,2,4",options="header"]
 |===
-|Minutes elapsed |Topic |Work
-|0–10 |Two questions, two responses |Identify the inputs, outputs and reference models.
-|10–30 |A regression tree |Compare two splits by hand and read a numerical prediction from a leaf.
-|30–45 |A classification tree |Calculate weighted Gini impurity and read a leaf probability.
-|45–60 |Random forests |Build many trees and aggregate their outputs for both tasks.
-|60–65 |Break |
-|65–95 |Guided practical, steps 1–2 |Fit one tree and one forest per task. Inspect one prediction.
-|95–102 |Validation and complexity |Explain what is fitted, what is compared and how depth changes a tree.
-|102–112 |Guided practical, steps 3–4 |Compare models on common later rows and repeat a depth comparison across dates.
-|112–115 |Ridge |Add a penalty to the linear regression objective.
-|115–120 |Guided practical, step 5 |Compare a fixed Ridge fit with ordinary least squares and state one limitation.
+|Minutes elapsed |Topic |What you will do
+|0–5 |Two questions |Identify the available inputs and the two targets.
+|5–25 |Regression tree |Build a tree from six rows, then trace a new row and sketch its region.
+|25–35 |Classification tree |Use class counts to explain why the first split changes.
+|35–50 |Random forests |Follow one row through three trees and combine their predictions.
+|50–60 |Validation, depth and Ridge |Decide which errors matter and how to check the effect of complexity.
 |===
 
-*In class.* Open the xref:sessions/trees-forests-practical.adoc[guided Beijing practical]
+.Second hour · guided Beijing practical
+[cols="1,2,4",options="header"]
+|===
+|Minutes elapsed |Step |Result to produce
+|60–75 |1. Regression |Choose a split on six rows. Recover a Beijing leaf mean and check a forest average.
+|75–90 |2. Classification |Choose the root using Gini. Recover a leaf probability and decide with a forest.
+|90–105 |3. Compare |Report errors and missed events on the same later rows.
+|105–113 |4. Vary depth |Compare training and later errors at depths 2 and 5.
+|113–120 |5. Try Ridge and conclude |Try a fixed penalty and name one limitation of the comparison.
+|===
+
+Open the xref:sessions/trees-forests-practical.adoc[guided Beijing practical]
 or xref:attachment$sessions/trees-forests-practical.ipynb[download the student notebook].
-Use one notebook for the 45 minutes of practical work.
+The first two steps start with the six classroom rows below and draw the
+two fitted trees. You will then use the same methods on Beijing, adding
+temperature, pressure and dew point to PM10 and wind speed.
 
 [#nov30-regression-tree]
-== 1. Regression tree — where should we split the input?
+== 1. How does a regression tree learn a numerical rule?
 
-An ordinary linear model uses one formula across all input values. A *decision
-tree* asks a series of questions such as “Is PM10 at most 55 µg/m³?” The
-*root node* contains all training rows. Each *split* sends the rows to two
-*child nodes*, and a *leaf* is a node at which the tree stops splitting.
-To predict, start at the root, answer each question and return the value in
-the leaf reached.
+=== Why call it a tree?
 
-Let stem:[I] be the set of training row indices at a node. The quantity
-stem:[|I|] is the number of rows. For a regression response stem:[y_i],
-a leaf predicts the mean stem:[\bar y_I] of the responses in that leaf.
-Define its sum of squared errors stem:[Q(I)] by
+A *node* represents a group of training rows. The *root* contains all of them.
+At an internal node a yes/no question divides the rows into two groups.
+This is a *split*. Its two *branches* lead to child nodes. A child can ask
+another question or be a *leaf*, the endpoint that stores a prediction.
+Every node except the root has exactly one parent. This branching structure,
+with no paths joining again, is a tree.
 
-[stem]
-++++
-\begin{aligned}
-\bar y_I &= \frac{1}{|I|}\sum_{i\in I}y_i,\\
-Q(I) &= \sum_{i\in I}(y_i-\bar y_I)^2.
-\end{aligned}
-++++
+.The second test applies only to rows that answered no to the first.
+image::sessions/tree-structure.svg[Root test with a yes branch to leaf A and a no branch to a second test leading to leaves B and C,370]
 
-To test a threshold stem:[t] on predictor stem:[j], send rows with
-stem:[x_{ij}\le t] to stem:[I_L] and the others to stem:[I_R].
-Among permitted candidates at that node, choose the split with the smallest
-combined error stem:[Q(I_L)+Q(I_R)]. Then repeat this search inside each child
-until a stopping rule is reached. This is a *greedy* search. Each decision uses
-the improvement at the current node.
+*Training* (`fit`) chooses the questions and computes the leaf values using
+the known responses. *Prediction* (`predict`) sends a new row of inputs
+down one path of the fitted tree. We will first build the tree, then use it.
+
+=== Which questions can we ask?
+
+Each fictional row below represents one station at one hour. The input
+matrix stem:[X] has six rows and two columns. Row stem:[x_i] contains PM10
+and wind speed. The target stem:[y_i] is the observed PM2.5 concentration.
+Two observations can have the same inputs and different targets.
+
+[cols="1,1,1,1",options="header"]
+|===
+|Row |PM10 (µg/m³) |Wind (m/s) |PM2.5 (µg/m³)
+|1 |40 |1 |20
+|2 |60 |3 |40
+|3 |120 |1 |80
+|4 |120 |1 |110
+|5 |120 |3 |40
+|6 |120 |3 |70
+|===
+
+Sort each input's distinct values and try the midpoints between neighbours.
+For PM10, 40, 60 and 120 give candidate thresholds 50 and 90. For wind,
+1 and 3 give 2. A value at or below the threshold goes left. A larger
+value goes right. Require at least two training rows in each leaf.
 
 [%collapsible]
-.Why predict the mean in a leaf?
+.Which candidate must we discard before computing any errors?
 ====
-For a constant prediction stem:[a], expand
-stem:[y_i-a=(y_i-\bar y_I)+(\bar y_I-a)]. The centred deviations sum to
-zero, which removes the cross term. Thus
-
-[stem]
-++++
-\sum_{i\in I}(y_i-a)^2=Q(I)+|I|(\bar y_I-a)^2.
-++++
-
-The second term is smallest at stem:[a=\bar y_I].
+Only row 1 has PM10 at or below 50. That child would be too small.
+PM10 at or below 90 sends rows 1 and 2 left and rows 3 to 6 right.
+Wind at or below 2 sends rows 1, 3 and 4 left and rows 2, 5 and 6 right.
+Both remaining candidates satisfy the size requirement.
 ====
 
-=== Four observations on the board
+=== Which split best estimates a concentration?
 
-These are fictional concentrations in µg/m³.
-
-[cols="1,1,1",options="header"]
-|===
-|PM10 |Measured PM2.5 |Observed class
-|30 |20 |0
-|40 |30 |0
-|70 |80 |1
-|90 |90 |1
-|===
-
-The root mean is 55 and its squared error is 3,700. With a split at
-PM10 ≤ 55, the two means are 25 and 85. Each child has squared error 50,
-so the combined error is 100. A split at PM10 ≤ 80 puts the first three
-observations together. Its combined error is about 2,066.7. Between those two
-candidates, choose 55. A new PM10 value of 45 follows the left branch and
-gets a predicted PM2.5 of 25 in this one-split tree.
-
-[#nov30-classification-tree]
-== 2. Classification tree — where do the class proportions change?
-
-In the exercise, class 1 means measured PM2.5 is at least 75 µg/m³.
-Let stem:[p_I] be the fraction of class-1 training rows in node stem:[I].
-The fraction of class 0 is stem:[1-p_I]. The *Gini impurity* measures class
-mixing. It is zero when every row in the node has the same class.
+Recall the least-squares fit with only a constant. For a group of row
+indices stem:[I], write stem:[|I|] for its size, stem:[\bar y_I] for its
+mean response and stem:[Q(I)] for its sum of squared deviations.
 
 [stem]
 ++++
-G(I)=1-p_I^2-(1-p_I)^2.
+\bar y_I = \frac{1}{|I|}\sum_{i\in I}y_i,
+\qquad Q(I)=\sum_{i\in I}(y_i-\bar y_I)^2.
 ++++
 
-For a split, weight each child's impurity by the fraction of rows sent to it.
-
-[stem]
-++++
-G_{\mathrm{split}}
-=\frac{|I_L|}{|I|}G(I_L)+\frac{|I_R|}{|I|}G(I_R).
-++++
-
-In the four-row example the root impurity is 0.5. The split at 55 separates
-the classes completely and gives weighted impurity 0. At 80, the left child
-has two zeros and one one, so its impurity is 4/9. The right child is pure and
-the weighted score is stem:[(3/4)(4/9)=1/3]. Choose the smaller score.
-
-For a new row, the class-1 probability estimated by the tree is the fraction
-of class 1 in the leaf it reaches. We apply the same decision rule as last
-week. Predict class 1 when the estimated probability is at least 0.50.
-The concentration cutoff defines the observed classes. The probability cutoff
-turns model outputs into decisions.
-
-[#nov30-forest]
-== 3. Random forest — can several trees give a steadier prediction?
-
-A forest fits stem:[B] trees. Each tree draws a *bootstrap sample* from
-the training rows, meaning a sample with replacement. For four rows, a draw
-such as (2, 2, 4, 1) repeats row 2 and leaves out row 3. At each split the
-tree also considers a random subset of the predictors. In the practical,
-`max_features="sqrt"` first samples two of the five predictors for a split. The implementation
-can inspect more predictors if needed to find a valid split.
-
-Let stem:[f_b(x)] be the numerical prediction of tree stem:[b] for a row
-of predictors stem:[x]. For classification, write stem:[p_b(x)] for its
-class-1 leaf fraction. The forest aggregates as follows.
+[%collapsible]
+.Why is the mean the best constant for squared error?
+====
+For a constant stem:[a], add and subtract the mean. Then expand the square.
 
 [stem]
 ++++
 \begin{aligned}
-\widehat y_{\text{forest}}(x) &= \frac{1}{B}\sum_{b=1}^{B} f_b(x),\\
-\widehat p_{\text{forest}}(x) &= \frac{1}{B}\sum_{b=1}^{B} p_b(x).
+y_i-a &=(y_i-\bar y_I)+(\bar y_I-a),\\
+\sum_{i\in I}(y_i-a)^2
+&=Q(I)+2(\bar y_I-a)\sum_{i\in I}(y_i-\bar y_I)
+ + |I|(\bar y_I-a)^2.
 \end{aligned}
 ++++
 
-If three regression trees predict 55, 70 and 85 µg/m³, the forest returns
-70 µg/m³. If three classification trees estimate probabilities 0.20, 0.45
-and 0.95, the mean is about 0.53. With our cutoff, the class decision is 1.
-Randomization helps trees vary, which gives the average a chance to dampen
-individual fluctuations. Forests still use the same predictor information
-and can make similar errors.
+The centred deviations sum to zero. The first term stays fixed as
+stem:[a] changes. The last term reaches zero at stem:[a=\bar y_I].
+====
 
-.Implementation reference
-[NOTE]
+Before splitting, the six responses have mean 60 µg/m³ and cost 5,400 (µg/m³)².
+For left and right groups stem:[I_L] and stem:[I_R], choose the admissible
+test with the smallest stem:[Q(I_L)+Q(I_R)]. Try both tests before opening the calculation.
+
+[%collapsible]
+.How do the two candidate costs compare?
 ====
-See the https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html[scikit-learn regression forest] and
-https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestClassifier.html[classification forest].
-For the classifier, `predict_proba` averages tree probabilities. Apply the
-TP's explicit probability cutoff after averaging.
+For PM10 at or below 90, the left responses are 20 and 40. The right
+responses are 80, 110, 40 and 70. Their means are 30 and 75 respectively.
+
+[stem]
+++++
+\begin{aligned}
+Q(I_L)&=(20-30)^2+(40-30)^2=200,\\
+Q(I_R)&=(80-75)^2+(110-75)^2+(40-75)^2+(70-75)^2\\
+      &=25+1225+1225+25=2500.
+\end{aligned}
+++++
+
+For the wind split, the left responses 20, 80 and 110 have mean 70.
+The right responses 40, 40 and 70 have mean 50.
+
+[stem]
+++++
+\begin{aligned}
+Q(I_L)&=(-50)^2+10^2+40^2=4200,\\
+Q(I_R)&=(-10)^2+(-10)^2+20^2=600.
+\end{aligned}
+++++
 ====
+
+[cols="2,1,1,2",options="header"]
+|===
+|Test |Left mean |Right mean |Total squared error
+|PM10 ≤ 90 µg/m³ |30 |75 |200 + 2,500 = *2,700*
+|Wind ≤ 2 m/s |70 |50 |4,200 + 600 = 4,800
+|===
+
+Choose PM10. The training cost drops from 5,400 to 2,700.
+*Repeat the search within each child.*
+
+* The two left rows cannot form two groups of at least two. This leaf predicts 30.
+* On the right, all four PM10 values equal 120. Splitting at wind speed 2
+  puts 80 and 110 together, with mean 95. The other group contains 40 and
+  70, with mean 55. Each group costs stem:[15^2+15^2=450].
+  The total cost for the tree is now stem:[200+450+450=1100].
+
+The algorithm is *greedy*. It takes the best available split at the current
+node. A different first split might eventually give a better whole tree.
+The *depth* is the largest number of tests on any path. We cap it at two
+here. A node also stops if its responses are identical or if no split is allowed.
+
+[%collapsible]
+.Numerical extension — how can we scan all thresholds after sorting?
+====
+Keep the count stem:[n_I=|I|], sum stem:[S_I=\sum_{i\in I}y_i] and sum of
+squares stem:[T_I=\sum_{i\in I}y_i^2] for each group. Expanding the cost gives
+
+[stem]
+++++
+Q(I)=T_I-2\bar y_I S_I+n_I\bar y_I^2=T_I-\frac{S_I^2}{n_I}.
+++++
+
+When a row moves from right to left, transfer its contributions
+stem:[1,y_i,y_i^2] between the two sets of totals. Test a boundary only
+between distinct input values and check both group sizes. After sorting,
+one pass suffices. Subtracting nearly equal large numbers can lose precision.
+Centring the targets first helps in that case.
+====
+
+=== How do we use the fitted tree?
+
+Station-hour A has PM10 of 110 µg/m³ and wind speed 1.5 m/s. At the root,
+110 exceeds 90. Follow the right branch. At the next test, 1.5 is at most 2.
+Follow the left branch to rows 3 and 4. Their stored mean gives *95 µg/m³*.
+Prediction uses only the inputs for A. The leaf mean stays fixed.
+
+.The highlighted path ends in the leaf for rows 3 and 4.
+image::sessions/tree-regression.svg[PM10 above 90 and wind at most 2 lead to a prediction of 95. The other leaves predict 30 and 55.,560]
+
+*Try it.* B has the same PM10 as A and a wind speed of 3 m/s. What changes?
+Would wind matter if PM10 were 60?
+
+[%collapsible]
+.Read the tree as a piecewise constant function of two inputs
+====
+B follows the right branch twice and receives *55 µg/m³*. With PM10 of 60,
+the first test suffices and the answer is *30 µg/m³* for every wind speed.
+Each leaf describes a region in the input plane. All points in that region
+receive the same prediction. A small input change near a boundary can cause
+a large jump.
+
+image::sessions/tree-regions.svg[Predicted PM2.5 is 30 to the left of the PM10 boundary. On the right the wind boundary separates A at 95 from B at 55.,610]
+====
+
+[#nov30-classification-tree]
+== 2. Why can a classifier choose a different first question?
+
+Keep the same inputs. Define the observed class stem:[c_i] to be 1 when
+stem:[y_i\geq 75] µg/m³ and 0 otherwise. The six labels are 0, 0, 1, 1, 0, 0.
+The fraction of class 1 in a group stem:[I] is stem:[p_I].
+At the root, stem:[p_I=2/6]. A classification leaf estimates the probability
+of class 1 using its own fraction.
+
+=== Build the classifier
+
+If we draw one row uniformly from the group, put it back and draw again,
+how often do the two classes differ? The two possibilities are “1 then 0”
+and “0 then 1”. Their combined probability is the *Gini impurity*.
+
+[stem]
+++++
+G(I)=p_I(1-p_I)+(1-p_I)p_I=2p_I(1-p_I).
+++++
+
+A group with a single class has zero impurity. An even mix gives the maximum
+of 0.5. To give every row equal weight, multiply each child's impurity by
+the fraction of rows it receives. Choose the smaller weighted impurity.
+
+[stem]
+++++
+G_{\mathrm{split}}=\frac{|I_L|}{|I|}G(I_L)+\frac{|I_R|}{|I|}G(I_R).
+++++
+
+[cols="2,1,1,2",options="header"]
+|===
+|Test |Left labels |Right labels |Weighted impurity
+|PM10 ≤ 90 µg/m³ |0, 0 |1, 1, 0, 0 |stem:[(4/6)(1/2)=1/3]
+|Wind ≤ 2 m/s |0, 1, 1 |0, 0, 0 |stem:[(3/6)(4/9)=2/9]
+|===
+
+For the wind split, the left fraction is stem:[2/3] and its impurity is
+stem:[2(2/3)(1/3)=4/9]. The right child is pure. As stem:[2/9<1/3],
+*wind* wins. Neither child of three rows can split again with a minimum
+leaf size of two. Changing the objective has changed the tree.
+
+=== Use the classifier
+
+A has wind speed 1.5 m/s. It reaches the leaf with two positives out of three,
+so the estimated probability is stem:[2/3]. At a decision cutoff of 0.50,
+we predict class 1. An estimate based on three observations is sensitive
+to each individual label.
+
+image::sessions/tree-classification.svg[Wind at most 2 leads to two positives out of three. Higher wind leads to none out of three.,510]
+
+Keep the three thresholds separate. The observed PM2.5 cutoff of *75 µg/m³*
+defines the training label. The learned wind threshold of *2 m/s* routes the
+row. The probability cutoff of *0.50* makes the decision.
+
+[%collapsible]
+.Would applying the concentration cutoff to the regression estimate give the same decision?
+====
+Consider PM10 of 85 µg/m³ and wind speed of 1 m/s. The regression tree
+predicts 30 µg/m³. Thresholding that mean would give 0. The classifier
+estimates a probability of stem:[2/3] and gives 1. A conditional mean
+and the fraction reaching a threshold are different quantities.
+====
+
+[%collapsible]
+.Check both trees in Python
+====
+[source,python]
+----
+import numpy as np
+from sklearn.tree import DecisionTreeRegressor, DecisionTreeClassifier
+
+X = np.array([[40, 1], [60, 3], [120, 1], [120, 1], [120, 3], [120, 3]])
+y = np.array([20, 40, 80, 110, 40, 70])
+c = (y >= 75).astype(int)
+options = dict(max_depth=2, min_samples_leaf=2, random_state=42)
+reg = DecisionTreeRegressor(**options).fit(X, y)
+clf = DecisionTreeClassifier(**options).fit(X, c)
+
+A = np.array([[110, 1.5]])
+print(reg.predict(A)[0])               # 95.0
+print(clf.classes_)                    # [0 1]
+print(clf.predict_proba(A)[0, 1])      # 0.666...
+----
+
+The first index selects the new row. The second selects class 1 in the
+order shown by `classes_`. See the
+https://scikit-learn.org/stable/modules/tree.html[decision tree documentation].
+====
+
+[#nov30-forest]
+== 3. Why grow a forest?
+
+Suppose a small change in training data moves the PM10 split from 90 to 100.
+A row with PM10 of 95 changes branches. The prediction of a single tree
+can be sensitive to which rows were available for training.
+
+A *forest* is a collection of trees trained for the same task. Each tree
+sees the new row separately. Combining their outputs can dampen fluctuations
+when trees make different errors. Making a hundred identical copies of a
+tree would give exactly the original prediction.
+
+=== Train different trees
+
+. Draw as many rows as the training table contains, with replacement.
+  This *bootstrap sample* can contain a row several times and omit others.
+. At each node, randomly select candidate input columns. Among the allowed
+  splits, choose the best one using the same criterion as for a single tree.
+  In the practical `max_features="sqrt"` starts with two of five columns.
+  The implementation can inspect more if needed to find a valid split.
+. Repeat for each of the stem:[B] trees. We use 100 trees and a fixed
+  random seed in the practical to reproduce the experiment. After fitting,
+  the trees and their thresholds stay fixed for prediction.
+
+=== Predict with the whole forest
+
+For a hand calculation, allow one test per tree and one candidate column.
+Here are three possible samples and the rows that end up in the same leaf
+as A (PM10 of 110 and wind speed of 1.5). Repeated rows count each time.
+
+[cols="1,2,2,1,1,1",options="header"]
+|===
+|Tree |Drawn row numbers |Path for A |Leaf rows |Mean PM2.5 |Fraction of 1
+|1 |3, 3, 4, 1, 1, 2 |PM10 > 90 |3, 3, 4 |90 |1
+|2 |5, 6, 5, 3, 6, 4 |Wind ≤ 2 |3, 4 |95 |1
+|3 |5, 1, 3, 1, 2, 6 |Wind ≤ 2 |1, 3, 1 |40 |stem:[1/3]
+|===
+
+For example, tree 1 averages 80, 80 and 110 to obtain 90 µg/m³.
+The diagram shows only the branch taken in each tree.
+
+image::sessions/forest-prediction.svg[The same row reaches predictions of 90 and 95 and 40 in three trees. Their mean is 75 micrograms per cubic metre.,680]
+
+For an input stem:[x], write stem:[f_b(x)] for the value from regression
+tree stem:[b] and stem:[p_b(x)] for the class-1 probability from classification
+tree stem:[b]. We fit separate forests. In this example the two forests use
+the same draws and tests so that we can check both calculations by hand.
+
+[stem]
+++++
+\begin{aligned}
+\widehat y(x)&=\frac{1}{B}\sum_{b=1}^{B} f_b(x)
+               =\frac{90+95+40}{3}=75\ \mu\mathrm{g}/\mathrm{m}^3,\\
+\widehat p(x)&=\frac{1}{B}\sum_{b=1}^{B} p_b(x)
+               =\frac{1+1+1/3}{3}=\frac{7}{9}.
+\end{aligned}
+++++
+
+The second result exceeds 0.50, so the classifier returns class 1.
+The numerical value 75 in the first result is a coincidence.
+
+[%collapsible]
+.Does voting on individual classes give the same answer as averaging probabilities?
+====
+Suppose three trees give 0.20, 0.45 and 0.95. At a cutoff of 0.50 their
+votes are 0, 0 and 1. A majority would give 0. The average probability
+is about 0.53, so applying the cutoff to the average gives 1.
+In our practical `predict_proba` in the
+https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestClassifier.html[scikit-learn classification forest]
+averages probabilities. We apply the decision cutoff afterwards.
+====
+
+[%collapsible]
+.How much can an average change?
+====
+If one prediction out of 100 increases by 20 µg/m³, the mean increases by
+0.2 µg/m³. If all predictions rise by 20, so does the mean. A forest can
+retain a common error such as underestimating every high peak.
+
+For an optional link to covariance, fix one input and imagine fitting
+the forest repeatedly on new training samples. Call the prediction of tree
+stem:[b] the random variable stem:[T_b]. Suppose each has variance
+stem:[\sigma^2] and every distinct pair has correlation stem:[\rho].
+Expanding the variance of the mean gives stem:[B] variance terms and
+stem:[B(B-1)] covariance terms.
+
+[stem]
+++++
+\operatorname{Var}\left(\frac1B\sum_{b=1}^B T_b\right)
+=\frac{B\sigma^2+B(B-1)\rho\sigma^2}{B^2}
+=\sigma^2\left(\rho+\frac{1-\rho}{B}\right).
+++++
+
+For 100 uncorrelated trees this leaves 1% of the variance of one tree.
+At correlation 0.8, it leaves 80.2%. This describes variation across fits.
+Check predictive error separately on later data.
+====
+
+=== When would you use each method?
+
+* Start with a linear or logistic reference. A short tree is useful when
+  you suspect interactions and need to explain one prediction step by step.
+* Try a forest when changes to the training set move the splits. The extra
+  computation and the loss of a single explanation are worth weighing
+  against the measured gain. Each regression leaf predicts a training mean,
+  so even a forest of these trees cannot extrapolate above the highest
+  training response.
+* In scientific computing, mesh size and solver settings could help predict
+  run time (regression) or whether the solver will converge within a given
+  iteration budget (classification). Both tasks admit a tree or a forest.
+  Inputs must be available before launching the computation.
 
 [#nov30-validation]
-== 4. Final block — validate and control complexity
+== 4. Closing the lesson — validate and control complexity
 
-A tree's *depth* is the maximum number of splits along a root-to-leaf path.
+A tree of depth 2 has at most four leaves. At depth 5 it can have up to 32.
 A deeper tree can distinguish more regions of the input space. It can reduce
 training error by fitting small groups whose patterns may change on later
 dates. A minimum leaf size prevents splitting training rows into very small
 groups.
 
-The TP starts with a common cut at 11 March, applied to all stations.
-Evaluate the linear, tree and forest regressions with MAE and RMSE on the
-same complete later rows. Evaluate logistic, tree and forest classifications
-with the same class-1 cutoff and a confusion table. For each table, record
+Fit the models on 1–10 March 2013 at all three stations. Use 11–14 March
+to check predictions without refitting.
+Evaluate the linear, tree and forest regressions on the same complete later rows.
+The mean absolute error (MAE) and root mean squared error (RMSE) are both
+in µg/m³. RMSE gives larger errors more weight. Evaluate logistic, tree and forest classifications
+with the same 0.50 cutoff and a confusion table. Count missed events
+(false negatives) and false alarms (false positives). A rule that always
+predicts 0 makes no false alarms and misses every positive case. For each table, record
 how many station-hours were used.
 
-To compare depths, repeat the experiment with two predefined windows.
-
-[cols="1,2,2",options="header"]
-|===
-|Window |Fit |Evaluate
-|A |1–7 March |8–10 March
-|B |1–10 March |11–14 March
-|===
-
-Fit a fresh model for each depth and each window. Compare training and later
-MAE within a window, and check whether the ranking holds in both. If you use
-these results to choose depth, these later rows are part of model selection.
-The March extract has already been explored in class. Estimating performance
-on a fresh period would require an additional set of dates kept aside.
+Compare two depths, 2 and 5, with the same minimum leaf size and the same
+split. For each, compare training MAE and MAE on 11–14 March. A difference
+between the two errors describes this split. The next session uses several
+chronological splits for choosing a setting and reserves another period for
+checking the chosen model.
 
 [#nov30-ridge]
-== 5. Final block — Ridge as a linear comparison
+== 5. Closing the lesson — Ridge as a linear comparison
 
-Ridge is a linear regression model. For the stem:[d] standardized predictors
+Depth controls how finely a tree divides the input space. Can we also limit
+how closely a linear model fits the training rows? Ridge does this by
+penalizing large slopes. For the stem:[d] standardized predictors
 stem:[z_{ij}], let stem:[\beta_0] be the intercept and stem:[\beta_j] the
 coefficient of predictor stem:[j]. It minimizes least-squares error plus
 a penalty on the slopes.
@@ -232,10 +492,14 @@ and the xref:analytical/regularisation-generalisation.adoc[regularisation refere
   a leaf and read the mean or the class proportion.
 * *Does averaging trees help on later dates?* Compare common rows and metrics,
   then inspect a specific error or mistake.
-* *Does a more complex model work better?* Compare training and later errors,
-  repeat the split by date and describe the dates and stations covered.
+* *Does a deeper tree work better on these dates?* Change only the depth and
+  compare training and later errors. State the dates and stations covered.
 
-The split thresholds describe a fitted rule. Interpretation depends on the
+A fitted split describes a prediction rule. It cannot establish that changing
+the wind would cause the predicted change in PM2.5. Interpretation depends on the
 available measurements and the dates evaluated. Use the
 xref:analytical/tree-ensembles.adoc[trees and ensembles reference] for
 additional diagnostics.
+
+The xref:sessions/ridge-validation.adoc[next session on validation and Ridge]
+asks how to choose a model setting when the answer can depend on the date split.

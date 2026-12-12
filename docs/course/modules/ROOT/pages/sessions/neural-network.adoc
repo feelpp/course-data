@@ -1,0 +1,286 @@
+= From logistic regression to a first neural classifier
+:page-course-language: en
+:page-course-concepts: DP-CLS-01, DP-NN-01, DP-PIPE-01, DP-EVAL-03, DP-MET-02
+:page-course-priority: P2
+:page-course-difficulty: D2
+:page-course-duration-minutes: 120
+:page-course-outcomes: LO5, LO6, LO7, LO11
+:page-course-prerequisites: logistic regression, matrix products, chronological validation, confusion matrix
+:page-course-assessed: no
+:stem: latexmath
+
+*When PM10 and weather are available, does a hidden layer help us detect
+high PM2.5?* Suppose a station transmits PM10 but its PM2.5 reading is
+delayed. We must decide whether to request a check. A high reading means
+at least 75 µg/m³ for this exercise. We only reveal the measured PM2.5
+after making the prediction.
+
+In xref:sessions/ridge-validation.adoc[the previous session] we controlled
+the size of the slopes in a linear model. Here we ask whether the
+*effect* of one input on a classification score can change with another
+input. For example, could the score change more rapidly with PM10 when
+wind is weak? We can test that possibility without assuming it is true.
+
+* *Logistic regression* gives one slope per input in the score.
+* A xref:sessions/trees-and-forests.adoc#nov30-forest[forest] can split
+  on wind inside a branch selected by PM10, then average the trees.
+* A *neural network* learns intermediate calculations called a hidden
+  layer. We will follow one prediction through those calculations, then
+  ask which errors actually change on later dates.
+
+.Two hours in the classroom
+[cols="1,1,3",options="header"]
+|===
+|Hour |Minutes |Question and activity
+|Lesson |0–10 |Why might one set of slopes be insufficient? Recall logistic regression.
+|Lesson |10–26 |What happens inside a neuron? Trace one prediction through two units.
+|Lesson |26–42 |How does a known class change a weight? Compute one training step.
+|Lesson |42–54 |How many parameters are fitted? Read the matrices and plan a fair comparison.
+|Lesson |54–60 |What is a miss? Rehearse reading a confusion matrix.
+|Practical |0–12 |Which neurons respond when we change the input?
+|Practical |12–28 |Which numbers did the network learn? Fit three classifiers.
+|Practical |28–46 |Would they flag Changping? Reveal the label and count errors.
+|Practical |46–60 |Who misses the fewest high readings? Compare the cost in false alerts.
+|===
+
+Open the xref:sessions/neural-network-practical.adoc[guided Beijing practical]
+or xref:attachment$sessions/neural-network-practical.ipynb[download its notebook].
+For the data and the notebook together, use the xref:downloads.adoc[student bundle].
+
+
+[#mlp-logistic]
+== 1. What can one logistic score express?
+
+At station-hour stem:[i], let stem:[c_i] be the observed class, 1 for a
+high reading and 0 otherwise. Let stem:[z_i] be a column containing
+the five same-hour inputs after centring and scaling on training rows.
+They are PM10, temperature, pressure, dew point and wind speed.
+A coefficient vector stem:[w] of length five and an intercept stem:[a]
+give a *score* stem:[\eta_i], a real number. The *sigmoid* function
+stem:[\sigma] converts it into an estimated probability stem:[p_i] of class 1.
+
+[stem]
+++++
+\eta_i=a+w^\top z_i,\quad
+\sigma(s)=\frac{1}{1+\exp(-s)},\quad p_i=\sigma(\eta_i).
+++++
+
+At a threshold of 0.50 we flag the row when the score is at least zero.
+For example, scores of −1, 0 and 1 give probabilities of about 0.27,
+0.50 and 0.73. Adding one standard deviation to PM10 while holding the
+other inputs fixed always adds the same coefficient to the *score*.
+The change in probability already depends on where we are on the sigmoid.
+
+*Discuss.* Could a second weighted sum alone make the slope of this
+score depend on wind?
+
+[%collapsible]
+.Try two affine calculations in succession
+====
+For one input stem:[s], a first calculation gives stem:[2s+1].
+A second gives stem:[3(2s+1)-4=6s-1]. We still have one slope.
+We need an operation that can change how the score responds across
+different input ranges.
+====
+
+[#mlp-board]
+== 2. What is inside a hidden layer?
+
+A *neuron* multiplies each input by a weight, adds the results and an
+offset (also called a bias), then applies a function called an
+*activation*. Here we use the rectified linear unit, or *ReLU*,
+stem:[\operatorname{ReLU}(s)=\max(0,s)]. For a sum of −2 it produces
+0. For a sum of 1 it produces 1. A group of such neurons between the
+measured inputs and the output is a *hidden layer*. Its values are
+calculated inside the model. There is no sensor for them.
+
+For one illustrative input stem:[z=(2,-1)^\top], use two neurons. Let
+stem:[W] hold one row of weights per neuron, stem:[b] hold the two
+offsets and stem:[q] denote the two sums. Apply ReLU to each entry of
+stem:[q] to get the vector of activations stem:[h].
+
+[stem]
+++++
+W=\begin{pmatrix}1&1\\-1&1\end{pmatrix},\quad
+b=\begin{pmatrix}0\\1\end{pmatrix},\quad
+q=Wz+b=\begin{pmatrix}2-1+0\\-2-1+1\end{pmatrix}
+=\begin{pmatrix}1\\-2\end{pmatrix},\quad
+h=\begin{pmatrix}1\\0\end{pmatrix}.
+++++
+
+Now the output weights stem:[v=(1,-1)^\top] and offset stem:[a=-0.5]
+combine these activations. The second neuron is inactive for this row.
+
+[stem]
+++++
+\eta=a+v^\top h=-0.5+1-0=0.5,\quad
+p=\sigma(0.5)\approx 0.622.
+++++
+
+image::sessions/neural-path.svg[Two inputs feed two weighted sums. ReLU keeps 1 and removes minus 2. The output score is 0.5 and the estimated probability is 0.62.,940]
+
+Reading the arrows from inputs to probability is a *forward pass*.
+The coefficients above were chosen to make the arithmetic visible.
+The notebook first changes the input, then learns a larger network.
+
+*Discuss.* Can activating a neuron lower the probability?
+
+[%collapsible]
+.Trace the sign of the outgoing weight
+====
+The second activation enters the score with weight −1. With the first
+activation fixed at 1, moving the second from 0 to 1 changes the score
+from 0.5 to −0.5. The estimated probability falls from about 0.62 to 0.38.
+The decision at 0.50 changes too.
+====
+
+=== Why does the shape change?
+
+Take a single input stem:[s] and two activations stem:[h_1] and stem:[h_2]
+with opposite weights on that input. Add the two outputs with unit weights.
+
+image::sessions/neural-bends.svg[Two opposite ReLU functions add to the absolute value. The slope changes at zero.,900]
+
+The score is stem:[-s] on the left and stem:[s] on the right. In two
+dimensions a unit such as stem:[\max(0,z_1-z_2)] responds to the first
+input only when it exceeds the second. Its contribution has slope 0
+on one side and 1 on the other. The network can learn the weights and
+offsets that place such changes. A hidden unit need not have a physical
+interpretation.
+
+[#mlp-learn]
+== 3. How does an observed class change the weights?
+
+A predicted probability of 0.8 is encouraging if the observed class is
+1. For a class-0 row, the probability assigned to the correct class is
+only 0.2. The *log loss* takes the negative natural logarithm of the
+probability of the observed class. It is small for a confident correct
+prediction and large for a confident error. For a row with class
+stem:[c] and probability stem:[0<p<1] of class 1, call this loss stem:[\ell].
+
+[stem]
+++++
+\ell=-c\log p-(1-c)\log(1-p).
+++++
+
+For class 1 only the first term remains. At 0.8 it costs about 0.22.
+At 0.2 it costs about 1.61. A decision alone would lose the distinction
+between predicting 0.51 and 0.99 for the same high reading.
+
+. Start from initial weights, run the forward pass and compare with known classes.
+. The *gradient* contains the derivatives of the loss with respect to the
+  parameters. *Backpropagation* computes them with the chain rule, from
+  the output back through the hidden layer.
+. An *optimiser* uses these derivatives to update the weights. Repeat on
+  small groups of training rows until a stopping rule applies.
+. Keep the learned transformation and coefficients fixed when predicting.
+  A new probability requires the five inputs alone.
+
+[%collapsible]
+.From the sigmoid to the derivative of one output weight
+====
+Start from stem:[p=1/(1+\exp(-\eta))]. The derivative of the sigmoid
+is stem:[\exp(-\eta)/(1+\exp(-\eta))^2=p(1-p)]. The loss then gives
+
+[stem]
+++++
+\begin{aligned}
+\frac{d\ell}{dp}&=-\frac{c}{p}+\frac{1-c}{1-p},\\
+\frac{d\ell}{d\eta}&=\frac{d\ell}{dp}\frac{dp}{d\eta}
+=-c(1-p)+(1-c)p=p-c,\\
+\frac{\partial\ell}{\partial v_j}&=(p-c)h_j.
+\end{aligned}
+++++
+
+The last line uses stem:[\partial\eta/\partial v_j=h_j]. To move one
+layer further back, let stem:[W_{jk}] be the weight from input stem:[k]
+to neuron stem:[j]. When stem:[q_j>0], ReLU has derivative 1, so that
+stem:[\partial\ell/\partial W_{jk}=(p-c)v_jz_k]. For stem:[q_j<0] the
+derivative is zero. At the corner a zero derivative is a computational
+convention.
+====
+
+*Discuss.* For the two-neuron example suppose the true class is 1.
+What happens to the first output weight after a small gradient step?
+
+[%collapsible]
+.One step on one row, holding all other parameters fixed
+====
+The derivative is stem:[(0.622-1)\times1=-0.378]. With step size 0.1
+we subtract 0.1 times this derivative. The first weight becomes
+stem:[1-0.1(-0.378)=1.0378]. Its activation is 1, so the score increases
+and the class-1 loss decreases. The other activation is zero.
+
+In the practical, the Adam optimiser adjusts step sizes using past
+gradients. It combines many rows and a small weight penalty. The
+one-weight calculation above explains the direction of a correction.
+====
+
+[#mlp-compare-notes]
+== 4. What changes when we fit the Beijing network?
+
+With five inputs, eight hidden neurons and one output score, there
+are stem:[5\times8+8+8\times1+1=57] fitted weights and offsets.
+Logistic regression uses six. In both cases the scaler also stores
+the training means and scales.
+
+[cols="2,2,2",options="header"]
+|===
+|Object |Single column on the board |Batch of stem:[m] rows in Python
+|Inputs |stem:[5\times 1] |stem:[m\times 5]
+|Hidden weights |stem:[8\times 5] |stem:[5\times 8]
+|Hidden activations |stem:[8\times 1] |stem:[m\times 8]
+|Output weights |stem:[1\times 8] |stem:[8\times 1]
+|Score |One number |stem:[m\times 1]
+|===
+
+In scikit-learn the learned matrices multiply the rows from the right.
+The following code uses the training table, class vector, settings and
+later inputs from xref:sessions/neural-network-practical.adoc#mlp-fit[part 2 of the practical].
+
+[source,python]
+----
+from sklearn.neural_network import MLPClassifier
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+network = make_pipeline(StandardScaler(), MLPClassifier(**mlp_options))
+network.fit(X_train, c_train)
+assert network.classes_.tolist() == [0, 1]
+p_high = network.predict_proba(X_later)[:, 1]
+flag = (p_high >= 0.50).astype(int)
+----
+
+* *Fit* on complete station-hours from 1–14 March and 1–14 June 2013.
+  Use the same five inputs and rows for all three models. Scale the
+  inputs inside the logistic and neural pipelines.
+* *Compare* on 1–14 September at 0.50. First study one disagreement,
+  then count errors on all the rows. A false negative (FN) is a high
+  reading left unflagged. A false positive (FP) is a flag on a low reading.
+* *Reserve* December. The network is fixed in advance for the next
+  exercise, regardless of which classifier misses the fewest readings.
+
+[%collapsible]
+.Check your orientation before reading a confusion matrix
+====
+Suppose the observed classes are 0, 1, 1 and the decisions are 1, 0, 1.
+With observations on rows and decisions on columns, the three increments
+are at (0,1), (1,0) and (1,1). The matrix is
+stem:[\begin{pmatrix}0&1\\1&1\end{pmatrix}]. We have one false alert,
+one miss and one correctly flagged reading. The bottom row totals two,
+the number of actual high readings.
+====
+
+== 5. Which conclusion is justified?
+
+* *What did the layer add?* Show where a slope changes and which
+  activations entered one prediction.
+* *Did this flexibility help?* Give the two error counts for each model.
+  One row illustrates a disagreement. Only the full comparison measures its frequency.
+* *What is still uncertain?* A different random start, training period
+  or station can change the ranking. A single split and one seed do not
+  establish a general advantage.
+
+If one classifier misses fewer events and another triggers fewer false
+alerts, what matters more? The xref:sessions/threshold-decision.adoc[next lesson]
+changes the decision while keeping the fitted probabilities fixed.

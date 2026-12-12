@@ -3,7 +3,7 @@
 :page-course-concepts: DP-EDA-01, DP-SMP-01, DP-PCA-01, DP-NUM-01, DP-LIN-01, DP-EVAL-01, DP-MET-01
 :page-course-priority: P1
 :page-course-difficulty: D2
-:page-course-duration-minutes: 720
+:page-course-duration-minutes: 1080
 :page-course-outcomes: LO4, LO6, LO7, LO8
 :page-course-prerequisites: audit, univariate exploration, inner products, elementary probability
 :page-course-assessed: no
@@ -19,15 +19,24 @@ their combinations of physical measurements. Theory alternates with a guided
 PCA practical. The reconstruction task was assigned for students to complete.
 On *23 November (4 hours)*, the class plan begins by revisiting that work and
 continues with linear regression and binary classification on Beijing.
-The *30 November session (2 hours)* uses the same two responses in decision
-trees and random forests, ending with validation, depth and Ridge.
+The *upcoming trees and forests session* was originally planned for 30 November.
+It uses the same two responses, with one hour of lesson followed by one hour
+of guided practical. Validation, depth and a fixed Ridge penalty close
+the comparison.
+
+The final four sessions each use one hour for the lesson and one hour for
+guided practice. The first fits trees and forests. The second uses
+chronological validation to choose a Ridge penalty. The third compares a
+small neural network with logistic regression and a forest. The fourth
+takes the network's probabilities and chooses a decision cutoff before
+reporting the comparison on reserved dates.
 
 The slides are in French. English AsciiDoc lesson pages are the authoritative
 sources for the downloadable notebooks, which have no stored outputs.
 
 [cols="2,3,3",options="header"]
 |===
-|Date and scope |French oral support |English lesson and practical
+|Date or sequence |French oral support |English lesson and practical
 |20 October · 4 h · through the Pearson matrix
 |xref:attachment$slides/multivariate/session-1.pdf[Covariance and the Pearson matrix (38 slides)]
 |xref:sessions/joint-variation.adoc[Dated lesson] · xref:attachment$sessions/joint-variation.ipynb[Download notebook] · xref:foundations/statistical-exploration.adoc#exploration-paired-work[5 October TP to finish]
@@ -37,9 +46,18 @@ sources for the downloadable notebooks, which have no stored outputs.
 |23 November · 4 h · reconstruction, regression and classification
 |French instructor slides
 |xref:sessions/linear-regression.adoc[Dated lesson] · xref:sessions/regression-practical.adoc[Guided Beijing practical, 75 min] · xref:attachment$sessions/regression-practical.ipynb[Download practical notebook]
-|30 November · 2 h · decision trees and random forests
-|French instructor slides
-|xref:sessions/trees-and-forests.adoc[Dated lesson] · xref:sessions/trees-forests-practical.adoc[Guided Beijing practical, 45 min] · xref:attachment$sessions/trees-forests-practical.ipynb[Download practical notebook]
+|Upcoming 1 of 4 · 2 h · decision trees and random forests
+|*When can local rules improve a concentration estimate or an alert?* French instructor slides
+|xref:sessions/trees-and-forests.adoc[Lesson] · xref:sessions/trees-forests-practical.adoc[Guided Beijing practical, 60 min] · xref:attachment$sessions/trees-forests-practical.ipynb[Download practical notebook]
+|Upcoming 2 of 4 · 2 h · chronological validation and Ridge
+|*How do we choose a penalty and check that the choice helps on later dates?* French instructor slides
+|xref:sessions/ridge-validation.adoc[Lesson] · xref:sessions/ridge-validation-practical.adoc[Guided Beijing practical, 60 min] · xref:attachment$sessions/ridge-validation-practical.ipynb[Download practical notebook]
+|Upcoming 3 of 4 · 2 h · first neural classifier
+|*What does a hidden layer add, and which errors actually change?* French instructor slides
+|xref:sessions/neural-network.adoc[Lesson] · xref:sessions/neural-network-practical.adoc[Guided Beijing practical, 60 min] · xref:attachment$sessions/neural-network-practical.ipynb[Download practical notebook]
+|Upcoming 4 of 4 · 2 h · decisions and reporting
+|*Which threshold should trigger a review, and does it still help in December?* French instructor slides
+|xref:sessions/threshold-decision.adoc[Lesson] · xref:sessions/threshold-decision-practical.adoc[Guided Beijing practical, 60 min] · xref:attachment$sessions/threshold-decision-practical.ipynb[Download practical notebook]
 |===
 
 == The transition: why principal components?
@@ -79,8 +97,9 @@ The unchanged canonical Beijing table contains 1,008 station-hours from
 Aotizhongxin, Changping and Dingling, 1–14 March 2013. The matrix and PCA
 examples use the same 1,002 complete rows for six variables. The separate
 xref:attachment$datasets/air-quality-seasonal/DATASET.md[licensed seasonal supplement]
-is optional; its March rows repeat the canonical slice and must not be
-concatenated as additional observations. All required data are in the bundle.
+supplies the March, June, September and December windows for the last three
+practicals. Its March rows repeat the canonical slice, so each practical
+loads just one table. All required data are in the bundle.
 
 PCA is descriptive here. A later predictive transformation must be fitted
 only on training data. The supplied regression estimates same-hour PM2.5

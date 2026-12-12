@@ -1,0 +1,311 @@
+= Select a Ridge regressor with chronological validation
+:page-course-language: en
+:page-course-concepts: DP-LIN-01, DP-REG-01, DP-GEN-01, DP-CV-01, DP-EVAL-03, DP-PIPE-01, DP-MET-01
+:page-course-priority: P1
+:page-course-difficulty: D2
+:page-course-duration-minutes: 120
+:page-course-outcomes: LO5, LO6, LO7, LO9
+:page-course-prerequisites: least squares, standardisation, MAE, chronological train split
+:page-course-assessed: no
+:stem: latexmath
+
+*Which model would you trust in June if all you had seen was March?*
+Imagine that one Beijing station stops transmitting PM2.5. We know
+PM10 and the weather at that hour. In the
+xref:sessions/trees-and-forests.adoc[trees and forests session] we
+changed tree depth and tried one linear model with a fixed penalty.
+A different depth or penalty might have given a different result.
+
+A *setting* is a choice we make before fitting, such as a maximum depth.
+A *fitted coefficient* is a number learned from the training rows.
+Today we use *Ridge regression*, which limits the size of the slopes
+in a linear model. We must choose how strongly to do so.
+
+* *How do we choose a setting?* Try it on earlier dates and measure its
+  error on the next block. This is *chronological validation*.
+* *How do we check the choice?* Keep a later period outside the selection
+  process. Compare the chosen rule with least squares and the simple
+  March mean on exactly the same station-hours.
+
+.Two hours in the classroom
+[cols="1,1,3",options="header"]
+|===
+|Hour |Minutes |Question and activity
+|Lesson |0–10 |Why can two good fits disagree later? Change two slopes by hand.
+|Lesson |10–24 |What does Ridge change? Fit one line to three points.
+|Lesson |24–36 |What does a change of units do? Trace the transformations inside a fit.
+|Lesson |36–52 |Which dates can we use? Draw two validation windows and choose a setting.
+|Lesson |52–60 |What would count as an improvement in June? Agree on two references.
+|Practical |0–10 |How much fit do we give up on the three points?
+|Practical |10–30 |Which penalty does March favour? Check one fit before repeating it.
+|Practical |30–48 |How does the selected regressor compare with both references in June?
+|Practical |48–60 |Which inputs changed? Plot them and limit the conclusion.
+|===
+
+Open the xref:sessions/ridge-validation-practical.adoc[guided Beijing practical]
+or xref:attachment$sessions/ridge-validation-practical.ipynb[download its notebook].
+For the data and the notebook together, use the xref:downloads.adoc[student bundle].
+
+
+[#ridge-stability]
+== 1. Why can a good training fit be fragile?
+
+For one station-hour, write stem:[z_1,z_2] for two inputs measured in
+standard deviations from their training means. Suppose two models have
+the same intercept and the same other slopes. Compare just the part
+due to these two inputs. The following numbers are illustrative.
+
+[cols="2,2,2",options="header"]
+|===
+|Input pair |Slopes 2 and 2 |Slopes 12 and −8
+|1 and 1 |2 + 2 = 4 |12 − 8 = 4
+|1 and 0.9 |2 + 1.8 = 3.8 |12 − 7.2 = 4.8
+|1 and 0 |2 + 0 = 2 |12 − 0 = 12
+|===
+
+*Discuss.* Why is it hard to distinguish the two models if the first
+two inputs nearly agree on every training row?
+
+[%collapsible]
+.Explain the cancellation
+====
+The two slopes change by +10 and −10. The change in prediction is
+stem:[10 z_1-10 z_2=10(z_1-z_2)]. It vanishes when the columns agree.
+When they separate, the change can be large. The sums of squared slopes
+are 8 and 208. A penalty on that sum favours the first pair if their fits
+are equally good. This is a reason to try it. Real data must still tell
+us how it performs later.
+====
+
+[#ridge-board]
+== 2. What does the penalty change numerically?
+
+=== Start with one slope
+
+Take one centred input stem:[z=(-1,0,1)^\top] and three targets
+stem:[y=(7,10,13)^\top]. The line predicts stem:[a+bz_i] for row
+stem:[i], where stem:[a] is the intercept and stem:[b] is the slope.
+For any slope, the best intercept under squared error is the average
+of stem:[y_i-bz_i]. Here the input mean is zero, so that average is 10.
+
+Ordinary least squares (OLS) minimises the sum of squared errors.
+Ridge adds a *penalty*, the squared slope multiplied by a number
+stem:[\alpha\geq 0] chosen before fitting. The intercept stays free.
+
+[cols="1,1,1,2",options="header"]
+|===
+|Input |Observed |Predicted |Observed minus predicted
+|−1 |7 |stem:[10-b] |stem:[b-3]
+|0 |10 |10 |0
+|1 |13 |stem:[10+b] |stem:[3-b]
+|===
+
+Call the resulting objective stem:[J_\alpha]. The two end errors have
+the same square. Differentiating with respect to the slope gives
+
+[stem]
+++++
+\begin{aligned}
+J_\alpha(b)&=2(3-b)^2+\alpha b^2,\\
+J'_\alpha(b)&=4(b-3)+2\alpha b,\\
+J'_\alpha(b)=0&\ \Longleftrightarrow\ (4+2\alpha)b=12.
+\end{aligned}
+++++
+
+The second derivative stem:[4+2\alpha] is positive. The minimising
+slope is therefore stem:[\widehat b=6/(2+\alpha)].
+
+image::sessions/ridge-lines.svg[Three fitted lines through the same mean with slopes 3 and 1.5 and 0.5,840]
+
+*Discuss.* For a penalty of 2, why would we accept a prediction of 11.5
+when we actually measured 13?
+
+[%collapsible]
+.Compare the two objective values at the same penalty
+====
+With slope 3 there is zero squared error and a penalty of
+stem:[2\times 3^2=18]. With slope 1.5, the squared errors total
+stem:[2\times 1.5^2=4.5] and the penalty is also 4.5. The objective
+falls from 18 to 9. On new rows we will judge the concentration error
+itself. There is no penalty term in that comparison.
+====
+
+=== Extend the calculation to five predictors
+
+In the practical a row stem:[i] contains PM10, temperature, pressure,
+dew point and wind speed at one station and time. There are stem:[m]
+training rows and stem:[d=5] predictors. Let stem:[Z] be the
+stem:[m\times d] table after centring and scaling its columns.
+The response vector stem:[y] contains PM2.5 in µg/m³. The fitted
+intercept is stem:[\beta_0] and the vector stem:[\beta] contains one
+slope per column. Write stem:[\mathbf 1] for a column of stem:[m] ones.
+The squared Euclidean norm stem:[\|u\|_2^2] sums the squared entries
+of a vector stem:[u].
+
+[stem]
+++++
+J_\alpha(\beta_0,\beta)=
+\|y-\beta_0\mathbf 1-Z\beta\|_2^2+\alpha\|\beta\|_2^2.
+++++
+
+The *slope norm* is stem:[\|\beta\|_2]. Ridge controls the slopes as a
+group. Individual slopes can change in different ways as we increase
+the penalty.
+
+[%collapsible]
+.From the derivative to the linear system and its unique solution
+====
+Each column of stem:[Z] sums to zero. At a minimum, the derivative
+with respect to the intercept vanishes. Writing stem:[\bar y] for the
+training mean, we get
+
+[stem]
+++++
+0=-2\mathbf 1^\top(y-\beta_0\mathbf 1-Z\beta)
+  =-2m(\bar y-\beta_0).
+++++
+
+Thus stem:[\widehat\beta_0=\bar y]. Set stem:[y_c=y-\bar y\mathbf 1].
+Let stem:[I_d] be the identity matrix with stem:[d] rows. Expand the
+squared norm and differentiate with respect to the slopes.
+
+[stem]
+++++
+\begin{aligned}
+J_\alpha&=y_c^\top y_c-2\beta^\top Z^\top y_c
+ +\beta^\top Z^\top Z\beta+\alpha\beta^\top\beta,\\
+\nabla_\beta J_\alpha&=-2Z^\top y_c+2Z^\top Z\beta+2\alpha\beta,\\
+\nabla_\beta J_\alpha=0&\ \Longleftrightarrow\
+(Z^\top Z+\alpha I_d)\widehat\beta=Z^\top y_c .
+\end{aligned}
+++++
+
+For a nonzero vector stem:[u] with stem:[d] entries and a strictly positive
+penalty, stem:[u^\top(Z^\top Z+\alpha I_d)u=\|Zu\|_2^2+\alpha\|u\|_2^2>0].
+The matrix is positive definite. The minimising slopes are unique even
+for two identical columns. Use the solver in `Ridge.fit`.
+====
+
+[%collapsible]
+.Link to PCA — which directions shrink most?
+====
+Take a unit eigenvector stem:[v] of stem:[Z^\top Z] with eigenvalue
+stem:[\lambda>0]. Multiplying the system on the left by stem:[v^\top]
+gives stem:[(\lambda+\alpha)v^\top\widehat\beta_\alpha=v^\top Z^\top y_c].
+For OLS the same right side equals stem:[\lambda v^\top\widehat\beta_{\mathrm{OLS}}].
+Thus the slope component along stem:[v] is multiplied by
+stem:[\lambda/(\lambda+\alpha)]. For example, at a penalty of 2, an
+eigenvalue of 2 gives a factor of 0.5 and an eigenvalue of 18 gives 0.9.
+The directions where the inputs vary little shrink most. With a zero
+eigenvalue, stem:[Zv=0] and the positive-penalty solution has zero
+component along that direction.
+====
+
+[#ridge-scale]
+== 3. Which measurements may determine the scale?
+
+Expressing wind speed in km/h multiplies the input by 3.6. A slope
+of 3.6 per m/s becomes 1 per km/h for identical predictions. Its
+squared penalty contribution would change from 12.96 to 1 before
+multiplication by stem:[\alpha]. We therefore compare slopes after
+putting each predictor on the scale of its own training variation.
+
+A *pipeline* fits the transformation and regressor together. For input
+column stem:[j], `StandardScaler` learns a mean stem:[\mu_j] and a
+scale stem:[s_j] from the current training rows. Write stem:[x_{ij}]
+for the original value. For a varying column the calculation is
+
+[stem]
+++++
+\mu_j=\frac1m\sum_i x_{ij},\quad
+s_j=\sqrt{\frac1m\sum_i(x_{ij}-\mu_j)^2},\quad
+z_{ij}=\frac{x_{ij}-\mu_j}{s_j}.
+++++
+
+This scaler uses divisor stem:[m]. A constant training column becomes
+zero after centring and the scaler uses a scale of one. Later observations
+use these same stored numbers.
+
+[source,python]
+----
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+# Four fictional wind speeds. Keep the last reading for prediction.
+model = make_pipeline(StandardScaler(), Ridge(alpha=2))
+model.fit([[1], [2], [3]], [7, 10, 13])
+print(model[0].mean_, model.predict([[4]]))
+----
+
+*Discuss.* If we calculated the mean from all four speeds, what would
+the training transformation know about the fourth hour?
+
+[%collapsible]
+.Follow the data through fit and predict
+====
+The training mean is 2. Including 4 makes it 2.5 and changes the scale
+too. The training transformation then uses information from the evaluation
+period. This is *data leakage*. Keep the transformation inside each fit.
+The single input in this Python example is scaled, so its values differ
+from the three already centred numbers on the board.
+====
+
+[#ridge-windows]
+== 4. How do we choose without using the final result?
+
+Each comparison begins with a fresh pipeline for each candidate.
+Keep every station at a given timestamp on the same side of each boundary.
+
+image::sessions/ridge-windows.svg[Window A fits March 1 to 7 and validates 8 to 10. Window B fits 1 to 10 and validates 11 to 14. Refit on March 1 to 14 and assess June 1 to 14.,900]
+
+For a validation block with stem:[n] rows, let stem:[\widehat y_i] be
+the estimate made without its measured stem:[y_i]. The mean absolute
+error (MAE) answers “By how many µg/m³ are we off on average?”
+
+[stem]
+++++
+\mathrm{MAE}=\frac{1}{n}\sum_{i=1}^{n}|y_i-\widehat y_i|.
+++++
+
+*Discuss.* These validation errors are fictional. Which setting wins if
+we give each window equal weight? Do the windows agree?
+
+[cols="1,1,1",options="header"]
+|===
+|Penalty |MAE on A |MAE on B
+|1 |20 |28
+|100 |23 |21
+|===
+
+[%collapsible]
+.Choose the setting and describe the disagreement
+====
+The means are 24 and 22 µg/m³. We select 100. A favours 1, while B
+favours 100. Equal weights give each period one vote even if one has
+more complete rows. The two fits share training history, so two windows
+give limited information about variation over time.
+====
+
+In the xref:sessions/ridge-validation-practical.adoc#ridge-compare[Beijing comparison],
+use the six supplied penalties and break ties with the smaller one.
+Record the choice before examining June. *Refit* means learning new
+scales and slopes from all of 1–14 March with that penalty fixed.
+Score this rule, OLS and the constant March mean on the same complete
+rows from 1–14 June 2013.
+
+== 5. What can we claim?
+
+* *Did shrinking the slopes help?* Give the difference in June MAE from
+  OLS. A smaller slope norm alone says nothing about prediction error.
+* *Was the fitted model useful?* Compare it with the March mean too.
+  If a simple reference wins, inspect input distributions and the
+  range of the predictions. A shift suggests a hypothesis to check.
+* *Would the result travel?* The comparison uses simultaneous measurements
+  over two weeks at the same three stations. Another station or season
+  requires its own check. These measurements do not support forecasting
+  tomorrow's PM2.5.
+
+The xref:sessions/neural-network.adoc[next session] keeps the dates in order
+and changes the question. How well can a model identify hours at or above
+a chosen concentration?

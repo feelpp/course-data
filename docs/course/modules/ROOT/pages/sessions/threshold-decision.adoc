@@ -1,0 +1,267 @@
+= From a predicted probability to a decision
+:page-course-language: en
+:page-course-concepts: DP-THR-01, DP-MET-02, DP-EVAL-03, DP-REP-01, DP-TST-01, DP-DOC-01
+:page-course-priority: P0
+:page-course-difficulty: D2
+:page-course-duration-minutes: 120
+:page-course-outcomes: LO1, LO5, LO6, LO9, LO10
+:page-course-prerequisites: class probabilities, confusion matrix, chronological validation
+:page-course-assessed: no
+:stem: latexmath
+
+*Which station-hours should a colleague review?* Suppose a network
+estimates a 40% chance that PM2.5 reaches 75 µg/m³. A colleague can
+check the reading. Is a 40% chance high enough to ask them to do it?
+
+In the xref:sessions/neural-network.adoc[neural network lesson] we used
+a common threshold of 0.50 to compare classifiers. Now we keep one
+classifier fixed and ask how the consequences of our mistakes should
+affect the threshold. In this classroom scenario a missed high reading
+costs four units and a false alert costs one. These are assumptions
+about the review task.
+
+* *Who gets flagged?* Convert the same probabilities to decisions at two thresholds.
+* *What is gained and what does it cost?* Count high readings detected,
+  false alerts and the total number of reviews.
+* *Will the rule hold up on other dates?* Choose on September, assess on
+  December and write a recommendation someone else can check.
+
+.Two hours in the classroom
+[cols="1,1,3",options="header"]
+|===
+|Hour |Minutes |Question and activity
+|Lesson |0–10 |What is known when we act? Separate the measurement, probability and action.
+|Lesson |10–25 |Which rows change? Count decisions on six station-hours.
+|Lesson |25–42 |What is an error worth? Compare two costs and a workload limit.
+|Lesson |42–52 |When can we assess the choice? Assign dates to each operation.
+|Lesson |52–60 |What would a colleague need to check our recommendation?
+|Practical |0–10 |Which six decisions would you make? Check a boundary case.
+|Practical |10–28 |Which of five thresholds costs least in September?
+|Practical |28–45 |How many additional reviews does this require in December?
+|Practical |45–60 |Would you recommend the rule? Write and rerun the report.
+|===
+
+Open the xref:sessions/threshold-decision-practical.adoc[guided Beijing practical]
+or xref:attachment$sessions/threshold-decision-practical.ipynb[download its notebook].
+For the data and the notebook together, use the xref:downloads.adoc[student bundle].
+
+
+[#decision-rule]
+== 1. What do we know at the moment of decision?
+
+At station-hour stem:[i], PM10 and four weather measurements are
+available. The fitted network returns stem:[p_i], its estimated
+probability of a high PM2.5 reading. A *decision threshold* stem:[\tau]
+between zero and one determines whether we send a flag. We denote the
+decision by stem:[\widehat c_i]. Later, the actual PM2.5 measurement
+stem:[y_i] in µg/m³ gives the observed class stem:[c_i]. Write
+stem:[\mathbf 1\{A\}] for 1 when condition stem:[A] holds and 0 otherwise.
+
+[stem]
+++++
+\widehat c_i(\tau)=\mathbf 1\{p_i\geq\tau\},\quad
+c_i=\mathbf 1\{y_i\geq75\}.
+++++
+
+*Discuss.* We estimate 0.40 and later measure 82 µg/m³. What changes
+if we move from a threshold of 0.50 to 0.30?
+
+[%collapsible]
+.Separate the two quantities and their units
+====
+The concentration is high in both cases because 82 reaches 75.
+The decision changes from 0 to 1 because 0.40 reaches 0.30 but falls
+short of 0.50. We turn one missed reading into one useful check.
+The probability, observed class and fitted weights all stay the same.
+====
+
+[#threshold-board]
+== 2. Which rows change when we lower the threshold?
+
+Read these fictional station-hours from left to right. A dot or square
+on the decision line counts as a flag. The shaded band contains the
+rows newly flagged when we move from 0.50 to 0.30.
+
+image::sessions/decision-rows.svg[Rows 2 and 4 enter the flagged group at 0.30. Row 6 is exactly on 0.50 and belongs to both flagged groups.,900]
+
+[cols="2,1,1,1,1,1,1",options="header"]
+|===
+|Row |1 |2 |3 |4 |5 |6
+|Observed class |0 |1 |1 |0 |1 |0
+|Probability |0.12 |0.32 |0.80 |0.48 |0.60 |0.50
+|Flag at 0.50 |0 |0 |1 |0 |1 |1
+|Flag at 0.30 |0 |1 |1 |1 |1 |1
+|===
+
+Build a *confusion matrix* by starting from four zeros. For each
+station-hour, select the row using the observation, then the column
+using the decision. Add one to that cell. At 0.50, row 2 contributes
+one miss and row 6 contributes one false alert.
+
+[cols="1,2,2",options="header"]
+|===
+|Observed |Leave unflagged (0) |Review (1)
+|Below 75 (0) |True negative (TN), correct rejection |False positive (FP), unnecessary review
+|At least 75 (1) |False negative (FN), missed high reading |True positive (TP), useful review
+|===
+
+*Precision* asks “Among our reviews, how many were useful?”
+*Recall* asks “Among all the high readings, how many did we catch?”
+The denominator identifies the population each question is about.
+
+[stem]
+++++
+\mathrm{precision}=\frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FP}},\quad
+\mathrm{recall}=\frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FN}}.
+++++
+
+Report a ratio as undefined when its denominator is zero. At 0.50
+the flagged rows are 3, 5 and 6. Two of the three flags are useful,
+and we catch two of the three actual high readings.
+
+*Discuss.* Does lowering the threshold always reduce precision?
+
+[%collapsible]
+.Follow the two new flags
+====
+At 0.30, row 2 is a new useful review and row 4 a new false alert.
+There are now five reviews. Precision becomes 3/5 and recall becomes
+3/3. Here precision falls. If only a useful review had been added,
+precision would have risen to 3/4. The mix of new flags matters.
+
+For two thresholds stem:[t_1<t_2], a row flagged at stem:[t_2] also
+satisfies stem:[p_i\geq t_1]. Hence lowering the threshold cannot
+remove an existing true positive. On a fixed set with at least one
+high reading, recall cannot fall.
+====
+
+[#threshold-cost]
+== 3. Why might two rules with two errors have different value?
+
+Write stem:[C(\tau)] for the total error cost at threshold stem:[\tau].
+Let stem:[R(\tau)] be the number of reviews, including correct flags.
+The two quantities answer different questions.
+
+[stem]
+++++
+C(\tau)=4\,\mathrm{FN}(\tau)+\mathrm{FP}(\tau),\quad
+R(\tau)=\mathrm{TP}(\tau)+\mathrm{FP}(\tau).
+++++
+
+[cols="1,1,1,1,1,1,2",options="header"]
+|===
+|Threshold |TN |FP |FN |TP |Reviews |Cost
+|0.50 |2 |1 |1 |2 |3 |4 × 1 + 1 = 5
+|0.30 |1 |2 |0 |3 |5 |4 × 0 + 2 = 2
+|===
+
+*Discuss.* We can only afford four reviews for these six rows.
+Which rule can we actually use?
+
+[%collapsible]
+.Check feasibility before comparing costs
+====
+Only 0.50 fits a four-review limit among these two choices. At 0.30
+we save three cost units but require five reviews. A team with a hard
+capacity limit should state it before selecting a rule. The practical
+first minimises cost alone, then asks what extra capacity would be needed.
+====
+
+[%collapsible]
+.Why would a probability of 0.20 ever be enough?
+====
+Suppose stem:[p] reliably represents the chance of a high reading.
+If the probabilities are *calibrated*, among many similar cases given
+a probability close to 0.40, around 40% should be high. Assume constant
+error costs, zero cost for correct decisions and sufficient review capacity.
+
+* A flag costs one unit only when the reading is low. Expected cost is
+  stem:[1\times(1-p)+0\times p=1-p].
+* No flag costs four only when the reading is high. Expected cost is
+  stem:[4\times p+0\times(1-p)=4p].
+
+[stem]
+++++
+1-p\leq 4p\quad\Longleftrightarrow\quad
+1\leq 5p\quad\Longleftrightarrow\quad p\geq 0.20.
+++++
+
+image::sessions/decision-cost.svg[Expected costs intersect at probability 0.20. Below this point no flag is cheaper. Above it a review is cheaper.,810]
+
+At 0.40 the costs are 0.60 and 1.60. Under these assumptions we would
+request a review. The calculation does not establish that the trained
+network is calibrated. Our practical compares actual counts on a
+finite list of candidate thresholds. Its minimum can differ from 0.20.
+====
+
+[#threshold-dates]
+== 4. Which period answers which question?
+
+[cols="2,3,3",options="header"]
+|===
+|2013, days 1–14 |Operation |What remains fixed?
+|March and June |Learn input scaling and the eight-neuron network. |Five input columns, observed class definition, training settings and seed.
+|September |Score once. Compare 0.25, 0.35, 0.45, 0.50 and 0.65. |Same probabilities, costs and rows for all five rules.
+|December |Assess the selected threshold alongside 0.50. |Same network, thresholds and December rows.
+|===
+
+The network was specified for this exercise before comparing its
+September errors. September is now validation data. Choose the smallest
+total cost there. Break ties with fewer misses and then the smaller
+threshold. Only after recording that choice may we examine December.
+
+[source,python]
+----
+import numpy as np
+from sklearn.metrics import confusion_matrix
+
+# These scores and labels are in the same row order.
+p = np.array([0.12, 0.32, 0.80, 0.48, 0.60, 0.50])
+observed = np.array([0, 1, 1, 0, 1, 0])
+for tau in [0.50, 0.30]:
+    flag = (p >= tau).astype(int)
+    matrix = confusion_matrix(observed, flag, labels=[0, 1])
+    tn, fp, fn, tp = matrix.ravel()
+    print(tau, "reviews", tp + fp, "cost", 4*fn + fp)
+----
+
+*Discuss.* If the selected rule costs more than 0.50 in December, can
+we report the cheaper threshold as if we had chosen it in September?
+
+[%collapsible]
+.Report what happened on the dates kept aside
+====
+Report both December costs and the original selection procedure.
+A decision revised after inspecting December has used December for
+selection. Reserve fresh dates to assess that revised decision.
+When comparing periods of different sizes, also give the cost per row.
+====
+
+[#threshold-write]
+== 5. What can another person check?
+
+For the six fictional rows a short conclusion might read as follows.
+
+[quote]
+At 0.30 we caught all three high readings, compared with two at 0.50.
+The change required two more reviews, one useful and one unnecessary.
+With a missed reading priced at four false alerts, cost fell from five
+units to two. We would use 0.30 among these two rules if five reviews
+were feasible. We would check the choice again on later dates.
+
+In the xref:sessions/threshold-decision-practical.adoc#threshold-report[Beijing report],
+replace the example with your measured results.
+
+. *Question.* What decision does a flag trigger? Which measurements
+  are available at that hour?
+. *Method.* Record the data source, stations, input order, model settings,
+  seed, dates, error costs and selection rule.
+. *Result.* Give both confusion counts for errors, workload and cost on
+  the same December rows. State the number of observed high readings.
+. *Limits.* Say when your recommendation could change. Name a new period
+  or station that would test it. Restart the notebook and check that
+  the displayed results support your sentences.
+
+This brings us back to the xref:foundations/reproducible-delivery.adoc[reproducibility question].
+Can a colleague identify the observation, repeat the calculation and
+tell which decision the data support under the stated assumptions?

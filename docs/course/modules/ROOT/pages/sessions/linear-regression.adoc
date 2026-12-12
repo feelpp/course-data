@@ -37,7 +37,7 @@ turn the same measurements into a first binary classification problem.
 *In class:* Open the xref:sessions/regression-practical.adoc[guided Beijing practical]
 or xref:attachment$sessions/regression-practical.ipynb[download the student notebook].
 The three work periods total 75 minutes. Use the same notebook throughout.
-The date boundary is supplied today. The xref:sessions/trees-and-forests.adoc[30 November session] introduces
+The date boundary is supplied today. The xref:sessions/trees-and-forests.adoc[upcoming trees and forests session] introduces
 decision trees and random forests for the same two questions. Validation,
 model complexity and Ridge close that session.
 
@@ -340,6 +340,6 @@ periods needs further validation windows.
 
 *Exit question.* What does the model output for regression and for
 classification? In each case, point to one result you can check against
-a measurement. In the next session, we will ask whether model rankings
-hold over several time windows and compare simple models with a decision
-tree and a random forest.
+a measurement. In the next session, we will compare the linear and logistic models with
+a decision tree and a random forest on the same March dates. The following
+session will use several time windows to choose a model setting.
