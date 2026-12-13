@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const test = require('node:test')
 const asciidoctor = require('@asciidoctor/core')()
-const { generateNotebook } = require('@feelpp/antora-extensions/src/jupyter.js')
+const { generateNotebook } = require('@course-data/antora-jupyter/src/jupyter.js')
 const root = path.resolve(__dirname, '../..')
 
 test('collapsible multivariate proofs and code survive canonical notebook conversion', () => {

@@ -11,7 +11,7 @@ content:
 
 ui:
   bundle:
-    url: ./vendor/antora-ui/ui-bundle-v0.56.0.zip
+    url: ./vendor/antora-ui/ui-bundle-v0.57.0.zip
   supplemental_files: ./docs/course/supplemental-ui
 
 output:
@@ -21,7 +21,8 @@ output:
 antora:
   extensions:
     - '@antora/collector-extension'
-    - require: '@feelpp/antora-extensions'
+    # Keep the course's exercise metadata and private-cell checks.
+    - require: ./tools/antora-jupyter.cjs
       jupyter:
         include:
           - foundations/mathematical-background.adoc
@@ -68,6 +69,9 @@ antora:
           - assessment/practice-control-2.adoc
           - assessment/practice-final.adoc
         asciidoctor-extension-version: 1.0.0-rc.18
+    - require: '@feelpp/antora-extensions'
+      jupyter: false
+      pagefind: true
 
 asciidoc:
   attributes:

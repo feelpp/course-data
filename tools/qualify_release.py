@@ -19,7 +19,7 @@ REPORT = ROOT / "build/release/reproducibility-report.json"
 LOCKED_INPUTS = (
     ROOT / "uv.lock",
     ROOT / "package-lock.json",
-    ROOT / "vendor/antora-ui/ui-bundle-v0.56.0.zip",
+    ROOT / "vendor/antora-ui/ui-bundle-v0.57.0.zip",
     ROOT / "vendor/npm/feelpp-antora-extensions-1.0.0-rc.7-dev.3.tgz",
     ROOT / "vendor/npm/feelpp-asciidoctor-extensions-1.0.0-rc.18-dev.2.tgz",
 )

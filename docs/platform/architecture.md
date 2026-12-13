@@ -12,7 +12,11 @@ Instructor notebooks ─ generator ─ student notebooks ───────�
 Dataset SOURCE.yml + snapshots ─ checksum and licence validation
 ```
 
-Antora uses the vendored `feelpp/antora-ui` v0.56.0 bundle. The collector extension injects generated student notebooks as component attachments without writing generated files into the source tree.
+Antora uses the vendored `feelpp/antora-ui` v0.57.0 bundle. The collector extension injects generated student notebooks as component attachments without writing generated files into the source tree.
+
+The [course Jupyter module](../../vendor/npm/README.md) handles exercise metadata and private cells.
+The published Feel++ Antora extension builds a static [Pagefind index](../../vendor/antora-ui/README.md) from the rendered articles.
+The UI loads search assets from the site root, including when GitHub Pages serves the course under a project path.
 
 ## Validation layers
 
@@ -27,7 +31,7 @@ The fast pull-request gate checks:
 - raw/private content boundaries;
 - deterministic student-notebook generation;
 - fast instructor-notebook execution;
-- Antora build and local-link integrity.
+- Antora build, local links, and exact coverage of searchable course pages.
 
 Scheduled validation runs the full notebook profile. GitHub Pages deployment rebuilds from the lockfiles and publishes only `public/`.
 

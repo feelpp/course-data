@@ -35,7 +35,8 @@ Serve the generated site locally:
 npm run serve
 ```
 
-Then open `http://localhost:8087`.
+Then open `http://localhost:8087` and search for `trees`. The site build includes
+the [Pagefind index and search UI](vendor/antora-ui/README.md).
 
 Build and validate the deterministic solution-free student bundle:
 

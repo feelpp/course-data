@@ -15,7 +15,7 @@ import nbformat
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-UI_SHA256 = "74e2564a13fdfdaec20a634906432cdb8b7932460ed4f22c4effcf38e0a9f83f"
+UI_SHA256 = "342909d01781a86eefbccc2e034a11d24c91e052c89fee5173514dba7844c29b"
 PAGE_FIELDS = {
     "page-course-language",
     "page-course-concepts",
@@ -708,12 +708,14 @@ def validate_blueprint(curriculum: dict[str, Any], errors: list[str]) -> None:
         errors.append("JAX exception must divide page and artifact authority explicitly")
     package_json = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     package_dependencies = package_json["dependencies"]
+    pins = qualification["upstream_dependencies"]
     expected_packages = {
         "asciidoctor-jupyter": "0.7.0",
         "katex": "0.18.4",
-        "@feelpp/antora-extensions": (
-            "file:vendor/npm/feelpp-antora-extensions-1.0.0-rc.7-dev.3.tgz"
+        "@feelpp/antora-extensions": pins["antora_extension"].removeprefix(
+            "@feelpp/antora-extensions@"
         ),
+        "@course-data/antora-jupyter": f"file:{pins['course_jupyter']}",
         "@feelpp/asciidoctor-extensions": (
             "file:vendor/npm/feelpp-asciidoctor-extensions-1.0.0-rc.18-dev.2.tgz"
         ),

@@ -1,7 +1,7 @@
 // Use exactly the same converter and metadata contract as Antora.
 const fs = require('node:fs')
 const path = require('node:path')
-const { generateNotebook } = require('@feelpp/antora-extensions/src/jupyter.js')
+const { generateNotebook } = require('@course-data/antora-jupyter/src/jupyter.js')
 const root = path.resolve(__dirname, '../../..')
 const output = path.join(root, 'build/teaching/multivariate/notebooks')
 fs.mkdirSync(output, { recursive: true })
