@@ -1,7 +1,15 @@
 # Local npm artifacts
 
-The Feel++ extension archives pin the course's AsciiDoc rendering and notebook
-generator. `course-data-braces-3.0.3-course.1.tgz` is a private, locally patched
+The course installs `@feelpp/antora-extensions` 1.1.0 from npm for Pagefind.
+The lockfile pins the package and the platform-specific Pagefind binaries.
+The playbook loads only the Jupyter module of the local
+`feelpp-antora-extensions-1.0.0-rc.7-dev.3.tgz` archive through
+`@course-data/antora-jupyter`. This preserves exercise metadata and private-cell
+checks in student notebooks. Keep the published extension's Jupyter converter
+disabled until it passes the same course tests. The AsciiDoc renderer also
+uses a local Feel++ archive.
+
+`course-data-braces-3.0.3-course.1.tgz` is a private, locally patched
 copy of upstream `braces@3.0.3`, installed under the usual `braces` dependency
 name through the root dependency and `$braces` override.
 

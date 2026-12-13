@@ -66,13 +66,14 @@ local lesson.
 
 ## Dependency and maintenance record
 
-The release locks Antora, `asciidoctor-jupyter`, the local
-`@feelpp/antora-extensions` and `@feelpp/asciidoctor-extensions` packages, the
+The release locks Antora, `asciidoctor-jupyter`, the published
+`@feelpp/antora-extensions` package and Pagefind, the local
+`@course-data/antora-jupyter` and `@feelpp/asciidoctor-extensions` packages, the
 Feel++ Antora UI bundle, KaTeX, and the Python environment. Any converter,
 extension, UI, mathematics-runtime, or notebook-format update requires:
 
 1. source/page/notebook contract tests;
-2. execution of all 26 public notebooks in the full CPU profile;
+2. execution of all declared public notebooks in the full CPU profile;
 3. student solution-leak and exact-inventory validation;
 4. two clean release builds with an identical report;
 5. visual inspection of representative mathematics, figures, tables, notebook

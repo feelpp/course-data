@@ -3,9 +3,11 @@
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import re
+import zlib
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
@@ -81,38 +83,62 @@ def target_path(page: Path, target: str, site: Path = SITE) -> Path | None:
 
 
 def validate_search_index(site: Path) -> list[str]:
-    """Check the output-relative links produced by the pinned Lunr extension."""
-    index = site / "search-index.json"
-    if not index.is_file():
-        return ["Search index is missing"]
-    try:
-        data = json.loads(index.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return ["Search index is not valid JSON"]
-    documents = data.get("documents") if isinstance(data, dict) else None
-    if not isinstance(documents, list) or not documents:
-        return ["Search index contains no documents"]
+    """Require one Pagefind fragment for every discoverable course article."""
+    index = site / "pagefind"
     errors = []
-    for doc in documents:
-        if not isinstance(doc, dict) or not all(
-            isinstance(doc.get(key), str) and doc[key].strip()
-            for key in ("title", "url", "content")
-        ):
-            errors.append("Search entry requires a title, URL and content")
+    if (site / "search-index.json").exists():
+        errors.append("Unexpected legacy search index")
+    try:
+        manifest = json.loads((index / "pagefind-entry.json").read_bytes())
+        language = manifest["languages"]["en"]
+        count = language["page_count"]
+        assets = [
+            "pagefind.js",
+            "pagefind-worker.js",
+            f"pagefind.{language['hash']}.pf_meta",
+            f"wasm.{language['wasm']}.pagefind",
+        ]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ["Missing or invalid Pagefind manifest"]
+    for name in assets:
+        asset = index / name
+        if not asset.is_file() or not asset.stat().st_size:
+            errors.append(f"Missing or empty Pagefind asset: {name}")
+    for folder in ("index", "filter"):
+        files = list((index / folder).glob(f"*.pf_{folder}"))
+        if not files or any(not f.is_file() or not f.stat().st_size for f in files):
+            errors.append(f"Missing or empty Pagefind {folder} files")
+
+    # The project prefix belongs to the UI. Fragment URLs start at the site root.
+    expected = {
+        "/" + page.relative_to(site).as_posix()
+        for page in (site / "course-data").rglob("*.html")
+        if "_attachments" not in page.parts and not page.name.endswith("-solution.html")
+    }
+    fragments = list((index / "fragment").glob("*.pf_fragment"))
+    if not fragments or len(fragments) != count:
+        errors.append("Pagefind fragment count disagrees with the manifest or is zero")
+    for fragment in fragments:
+        try:
+            # Pagefind 1.6 prefixes compressed JSON documents with its format marker.
+            payload = gzip.decompress(fragment.read_bytes())
+            if not payload.startswith(b"pagefind_dcd"):
+                raise ValueError("Missing Pagefind format marker")
+            doc = json.loads(payload.removeprefix(b"pagefind_dcd"))
+            url, title, content = doc["url"], doc["meta"]["title"], doc["content"]
+        except (OSError, EOFError, zlib.error, ValueError, TypeError, KeyError):
+            errors.append(f"Invalid Pagefind fragment: {fragment.name}")
             continue
-        url = doc["url"]
-        destination = target_path(index, url, site)
-        if destination is None or not destination.resolve().is_relative_to(
-            (site / "course-data").resolve()
-        ):
-            errors.append(f"Search result outside the course: {url}")
+        if not all(isinstance(value, str) and value.strip() for value in (url, title, content)):
+            errors.append(f"Missing URL, title or text in {fragment.name}")
             continue
-        if destination.is_dir():
-            destination = destination / "index.html"
-        if destination.name.endswith("-solution.html"):
-            errors.append("Search index exposes a solution reference")
-        elif destination.suffix != ".html" or not destination.is_file():
-            errors.append(f"Missing search result page: {url}")
+        if url.endswith("/"):
+            url += "index.html"
+        if url not in expected:
+            errors.append(f"Unexpected or duplicate Pagefind result: {url}")
+        else:
+            expected.remove(url)
+    errors.extend(f"Pagefind missed {url}" for url in sorted(expected))
     return errors
 
 
@@ -293,6 +319,15 @@ def main() -> None:
         # Standalone attachments (such as class slides) keep the generic link,
         # language and accessibility checks, but do not use the Antora UI.
         uses_antora_ui = "_attachments" not in page.relative_to(SITE).parts
+        if uses_antora_ui:
+            site_root = "/".join(".." for _ in page.parent.relative_to(SITE).parts)
+            if (
+                "search-query" not in parser.ids
+                or 'data-search="pagefind"' not in page_html
+                or f'data-site-root-path="{site_root}"' not in page_html
+                or "js/vendor/lunr.js" in page_html
+            ):
+                errors.append(f"{page.relative_to(SITE)}: incorrect Pagefind configuration")
         if uses_antora_ui and len(parser.bundle_targets) != 1:
             errors.append(f"{page.relative_to(SITE)}: one student bundle button is required")
         for target in parser.bundle_targets:
@@ -356,6 +391,14 @@ def main() -> None:
         if "dynamic-py-result" in text or "data:image/svg+xml;base64" in text:
             errors.append("Guided statistical exploration must not publish computed results")
     generated_notebooks, exercise_by_source, worked_sources = expected_notebook_contracts()
+    packages = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+    expected_generator = {
+        "asciidoctor_jupyter": packages["node_modules/asciidoctor-jupyter"]["version"],
+        "feelpp_antora_extensions": packages["node_modules/@course-data/antora-jupyter"]["version"],
+        "feelpp_asciidoctor_extensions": packages["node_modules/@feelpp/asciidoctor-extensions"][
+            "version"
+        ],
+    }
     for generated_notebook in generated_notebooks:
         if not generated_notebook.exists():
             errors.append(
@@ -371,6 +414,10 @@ def main() -> None:
                 )
             )
             jsonschema.validate(notebook.metadata["course"], metadata_schema)
+            if notebook.metadata["course"]["generator"] != expected_generator:
+                errors.append(
+                    f"{generated_notebook.name}: notebook generator differs from lockfile"
+                )
             source_path = notebook.metadata["course"]["source_path"]
             if source_path in exercise_by_source:
                 errors.extend(

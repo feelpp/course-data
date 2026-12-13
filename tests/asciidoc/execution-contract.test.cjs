@@ -5,7 +5,7 @@ const test = require('node:test')
 
 const asciidoctor = require('@asciidoctor/core')()
 const dynamicPython = require('@feelpp/asciidoctor-extensions/src/dynamic-notebook-processor.js')
-const feelppJupyter = require('@feelpp/antora-extensions/src/jupyter.js')
+const feelppJupyter = require('@course-data/antora-jupyter/src/jupyter.js')
 
 const root = path.join(__dirname, '..', '..')
 const interpreter = path.join(root, '.venv', 'bin', 'python3')

@@ -71,12 +71,11 @@ async function versionCourseStyles(directory) {
         /(href="[^"?]*\/css\/course\.css)(?:\?[^"\s]*)?("|&quot;)/g,
         `$1?v=${courseCssVersion}$2`,
       );
-      if (entry.name.endsWith('-solution.html') && !/name="robots"/.test(versioned)) {
-        versioned = versioned.replace(
-          '</head>', '<meta name="robots" content="noindex, nofollow">\n</head>',
-        );
-      }
       if (entry.name.endsWith('-solution.html')) {
+        // Adding noindex now would be too late. Pagefind has already run.
+        if (!html.includes('<meta name="robots" content="noindex, nofollow">')) {
+          throw new Error(`Missing noindex before search indexing: ${filename}`);
+        }
         // Antora's current-page breadcrumb otherwise links to the reference itself.
         versioned = versioned.replace(
           /<a\b[^>]*href="[^"#?]*-solution\.html(?:[?#][^"]*)?"[^>]*>([\s\S]*?)<\/a>/g,
@@ -88,14 +87,6 @@ async function versionCourseStyles(directory) {
   }
 }
 await versionCourseStyles(siteDirectory);
-
-const searchIndexPath = path.join(siteDirectory, 'search-index.json');
-const searchIndex = JSON.parse(await readFile(searchIndexPath, 'utf8'));
-// Antora's root index redirects to the component home, which has its own entry.
-searchIndex.documents = searchIndex.documents.filter((document) =>
-  document.url !== '/index.html' && !/(?:-solution|\/404)\.html(?:$|[?#])/.test(document.url),
-);
-await writeFile(searchIndexPath, JSON.stringify(searchIndex, null, 2), 'utf8');
 
 console.log(
   `Localised UI fonts, versioned course styles, and normalised ${lastModifiedEntries.length} sitemap timestamps`,

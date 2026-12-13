@@ -5,7 +5,7 @@ const test = require('node:test')
 
 const asciidoctor = require('@asciidoctor/core')()
 const JupyterConverter = require('asciidoctor-jupyter')
-const feelppJupyter = require('@feelpp/antora-extensions/src/jupyter.js')
+const feelppJupyter = require('@course-data/antora-jupyter/src/jupyter.js')
 
 asciidoctor.ConverterFactory.register(JupyterConverter, ['jupyter'])
 

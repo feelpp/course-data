@@ -1,3 +1,4 @@
+import gzip
 import json
 from pathlib import Path
 
@@ -12,22 +13,43 @@ from tools.check_site import (
 
 
 def test_search_requires_an_index_and_local_student_pages(tmp_path: Path) -> None:
-    index = tmp_path / "search-index.json"
+    index = tmp_path / "pagefind"
     assert validate_search_index(tmp_path)
-    for body in ("<html>Not found</html>", "{}", '{"documents": []}'):
-        index.write_text(body, encoding="utf-8")
+    index.mkdir()
+    manifest = index / "pagefind-entry.json"
+    for body in ("<html>Not found</html>", "{}", '{"languages": {}}'):
+        manifest.write_text(body, encoding="utf-8")
         assert validate_search_index(tmp_path)
 
-    def check(url: str, content: str = "Decision trees") -> list[str]:
-        doc = {"title": "Trees", "url": url, "content": content}
-        index.write_text(json.dumps({"documents": [doc]}), encoding="utf-8")
-        return validate_search_index(tmp_path)
+    language = {"hash": "en_test", "wasm": "en", "page_count": 1}
+    manifest.write_text(json.dumps({"languages": {"en": language}}))
+    for name in (
+        "pagefind.js",
+        "pagefind-worker.js",
+        "pagefind.en_test.pf_meta",
+        "wasm.en.pagefind",
+        "filter/en_test.pf_filter",
+        "index/en_test.pf_index",
+    ):
+        asset = index / name
+        asset.parent.mkdir(exist_ok=True)
+        asset.write_bytes(b"test")
 
+    fragment = index / "fragment/en_test.pf_fragment"
+    fragment.parent.mkdir()
     course = tmp_path / "course-data"
     course.mkdir()
-    for name in ("index.html", "lesson.html", "lesson-solution.html"):
-        (course / name).write_text("Trees", encoding="utf-8")
-    assert not check("/course-data/")
+    (course / "lesson.html").write_text("Trees")
+    (course / "lesson-solution.html").write_text("Answers")
+    assert validate_search_index(tmp_path)
+    fragment.write_bytes(b"invalid")
+    assert validate_search_index(tmp_path)
+
+    def check(url: str, content: str = "Decision trees") -> list[str]:
+        doc = {"meta": {"title": "Trees"}, "url": url, "content": content}
+        fragment.write_bytes(gzip.compress(b"pagefind_dcd" + json.dumps(doc).encode()))
+        return validate_search_index(tmp_path)
+
     assert not check("/course-data/lesson.html")
     assert check("/course-data/lesson.html", content="  ")
     assert check("/course-data/lesson-solution.html")
@@ -36,6 +58,21 @@ def test_search_requires_an_index_and_local_student_pages(tmp_path: Path) -> Non
     assert check("https://example.org/lesson.html")
     assert check("/index.html")
     assert check("/404.html")
+    legacy = tmp_path / "search-index.json"
+    legacy.write_text("{}")
+    assert check("/course-data/lesson.html") == ["Unexpected legacy search index"]
+    legacy.unlink()
+    duplicate = fragment.with_name("en_duplicate.pf_fragment")
+    duplicate.write_bytes(fragment.read_bytes())
+    assert any("duplicate" in error for error in validate_search_index(tmp_path))
+    duplicate.unlink()
+    (course / "lesson.html").rename(course / "index.html")
+    assert not check("/course-data/")
+    (course / "missing.html").touch()
+    assert check("/course-data/")
+    (course / "missing.html").unlink()
+    (index / "wasm.en.pagefind").unlink()
+    assert check("/course-data/")
 
 
 def test_jupyter_link_accepts_an_existing_local_notebook(tmp_path: Path) -> None:

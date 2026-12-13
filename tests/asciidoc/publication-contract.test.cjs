@@ -4,8 +4,9 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const test = require('node:test')
+const handlebars = require('handlebars').create()
 
-test('solution references stay published but absent from search and sitemap across repeated builds', (t) => {
+test('solution references opt out before indexing and stay out of the sitemap on repeated builds', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'course-solution-publication-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const publicDir = path.join(root, 'public')
@@ -15,19 +16,21 @@ test('solution references stay published but absent from search and sitemap acro
   fs.copyFileSync(path.join(__dirname, '../../tools/sanitise_site.mjs'), script)
   fs.writeFileSync(path.join(publicDir, '_/css/site.css'), 'body { color: black; }')
   fs.writeFileSync(path.join(publicDir, '_/css/course.css'), 'code { color: black; }')
-  const html = '<html><head><link href="_/css/course.css" rel="stylesheet"></head><body>Lesson</body></html>'
-  fs.writeFileSync(path.join(publicDir, 'lesson.html'), html)
-  fs.writeFileSync(path.join(publicDir, 'lesson-solution.html'), html.replace(
+  const partial = path.join(__dirname, '../../docs/course/supplemental-ui/partials/head-meta.hbs')
+  handlebars.registerHelper('eq', (a, b) => a === b)
+  const render = handlebars.compile(fs.readFileSync(partial, 'utf8'))
+  const html = role => {
+    const meta = render({ page: { attributes: { 'course-role': role } } })
+    return `<html><head>${meta}<link href="_/css/course.css" rel="stylesheet"></head><body>Lesson</body></html>`
+  }
+  assert.match(html('solution'), /<meta name="robots" content="noindex, nofollow">/)
+  assert.doesNotMatch(html('lesson'), /noindex/)
+  fs.writeFileSync(path.join(publicDir, 'lesson.html'), html('lesson'))
+  fs.writeFileSync(path.join(publicDir, 'lesson-solution.html'), html('solution').replace(
     'Lesson', '<nav><a href="lesson-solution.html">Reference</a></nav>Lesson'))
   fs.writeFileSync(path.join(publicDir, 'sitemap.xml'),
     '<urlset><url><loc>https://example.org/lesson.html</loc><lastmod>2026-10-05</lastmod></url>' +
     '<url><loc>https://example.org/lesson-solution.html</loc><lastmod>2026-10-05</lastmod></url></urlset>')
-  fs.writeFileSync(path.join(publicDir, 'search-index.json'), JSON.stringify({
-    documents: [
-      { id: 1, url: '/lesson.html' }, { id: 2, url: '/lesson-solution.html' },
-      { id: 3, url: '/404.html' }, { id: 4, url: '/index.html' }
-    ]
-  }))
   const run = () => {
     const result = spawnSync(process.execPath, [script], { encoding: 'utf8' })
     assert.equal(result.status, 0, result.stderr)
@@ -38,8 +41,6 @@ test('solution references stay published but absent from search and sitemap acro
   assert.doesNotMatch(reference, /href="lesson-solution.html"/)
   assert.match(reference, /<span>Reference<\/span>/)
   assert.doesNotMatch(fs.readFileSync(path.join(publicDir, 'lesson.html'), 'utf8'), /noindex/)
-  const search = JSON.parse(fs.readFileSync(path.join(publicDir, 'search-index.json'), 'utf8'))
-  assert.deepEqual(search.documents.map((document) => document.url), ['/lesson.html'])
   assert.doesNotMatch(fs.readFileSync(path.join(publicDir, 'sitemap.xml'), 'utf8'), /lesson-solution/)
   run()
   assert.equal(fs.readFileSync(path.join(publicDir, 'lesson-solution.html'), 'utf8'), reference)
